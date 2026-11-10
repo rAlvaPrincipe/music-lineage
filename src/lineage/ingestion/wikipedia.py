@@ -28,9 +28,9 @@ def call(**params) -> dict:
         return response.json()
 
 
-def download(title: str) -> dict | None:
+def download(page_id: int) -> dict | None:
     """HTML e proprietà (tra cui la short description) di una pagina. None se non esiste."""
-    data = call(action="parse", page=title, prop="text|properties", redirects=1)
+    data = call(action="parse", pageid=page_id, prop="text|properties")
     return data.get("parse")
 
 
