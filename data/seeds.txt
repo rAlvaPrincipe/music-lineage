@@ -1,0 +1,35 @@
+# Un titolo Wikipedia (en) per riga. Metti qui gli artisti che userai nella demo,
+# più alcuni "classici" per genere, così il grafo ha radici profonde.
+Robert Johnson (musician)
+Muddy Waters
+Chuck Berry
+Elvis Presley
+Bob Dylan
+The Beatles
+The Rolling Stones
+The Velvet Underground
+Jimi Hendrix
+Led Zeppelin
+Pink Floyd
+David Bowie
+Kraftwerk
+Ramones
+Sex Pistols
+Joy Division
+The Cure
+Prince (musician)
+Michael Jackson
+Madonna
+Nirvana (band)
+Radiohead
+Björk
+Massive Attack
+Daft Punk
+Beyoncé
+Kendrick Lamar
+Billie Eilish
+Miles Davis
+John Coltrane
+Fabrizio De André
+Lucio Battisti
+Måneskin
