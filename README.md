@@ -1,21 +1,25 @@
 # Music Lineage
 
-A graph of influences between music artists, built from Wikipedia.
-This part is the **ingestion**: it downloads artist pages and splits them into paragraphs.
+A graph of influences between music artists, built from Wikipedia, in three steps:
+
+1. **Ingestion**: download artist pages and split them into paragraphs.
+2. **Information extraction (IE)**: find "X was influenced by Y" in the paragraphs.
+3. **Graph**: load artists, paragraphs and influences into Neo4j.
 
 ## Setup
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e .
+pip install -e ".[all]"                 # core + IE models + embeddings
+python -m spacy download en_core_web_sm
 cp .env.example .env
 ```
 
 In `.env`, set `WIKI_USER_AGENT` with a contact (email or URL).
 Without a contact Wikipedia allows 10 requests per minute, with one 200.
 
-## Usage
+## 1. Ingestion
 
 ```bash
 # seeds from a file (one Wikipedia title per line)
@@ -34,7 +38,7 @@ Pages already downloaded, also in previous runs, are not downloaded again: their
 So you can stop it with Ctrl+C and run the same command again, or run it later with new seeds: new pages are added to the same files.
 To start from scratch, delete `data/pages.jsonl` and `data/passages.jsonl`.
 
-## Output
+### Output
 
 `data/pages.jsonl`, one line per artist:
 
@@ -51,3 +55,98 @@ To start from scratch, delete `data/pages.jsonl` and `data/passages.jsonl`.
  "links": [{"start": 105, "end": 113, "anchor": "Coldplay", "target": "Coldplay",
             "target_id": 155773, "is_artist": true}]}
 ```
+
+## 2. Information extraction
+
+Three phases, each with several methods to compare:
+
+- **NER**: find artist names in a paragraph (rules, GLiNER, LLM).
+- **Linking**: connect each name to its Wikipedia page (dictionary, BLINK, bi-encoder, LLM).
+- **Relations**: decide who influenced whom (rules, classifier, LLM, GoLLIE-style LLM, end-to-end LLM).
+
+The LLM methods use `LLM_*` in `.env`; the ground truth of the relations uses a stronger LLM, `GT_*`.
+
+### Quick path: just build the graph
+
+```bash
+# NER and linking from the Wikipedia links, relations with spaCy rules: no LLM, no training
+python -m lineage.ie.pipeline
+```
+
+Defaults are `--ner links --linking dictionary --relations rules`.
+With `--ner links` the linking is skipped: the links already point to a page.
+
+### Comparing methods
+
+Each phase has the same scheme: `gold` builds the test set, `evaluate --model X` runs method X on it
+and prints a table with all the methods evaluated so far (P/R/F1, seconds per paragraph, $ per 1k paragraphs).
+Add `--llm <model>` to try another LLM without changing `.env`.
+
+```bash
+# NER: the gold names are the Wikipedia links
+python -m lineage.ie.ner.gold                              # test set from 300 test paragraphs
+python -m lineage.ie.ner.evaluate --model rules            # also: gliner, llm
+
+# Linking: the gold pages are the link targets, hidden from the methods
+python -m lineage.ie.linking.gold                          # test set from 300 test paragraphs
+python -m lineage.ie.linking.biencoder                     # train the small bi-encoder on the train links
+python -m lineage.ie.linking.evaluate --model dictionary   # also: blink, biencoder, biencoder-zero-shot, llm
+python -m lineage.ie.linking.clustering                    # group mentions without a KB (B³ score)
+
+# Relations: the gold relations come from the strong LLM (GT_* in .env)
+python -m lineage.ie.relations.gold test                   # test set: 300 test paragraphs
+python -m lineage.ie.relations.gold train                  # training set: 1000 train paragraphs
+python -m lineage.ie.relations.gold audit                  # 50 paragraphs to check by hand
+python -m lineage.ie.relations.classifier                  # train the classifier on the training set
+python -m lineage.ie.relations.evaluate --model rules      # also: classifier, llm, gollie, end2end
+
+# Then run the best combination on the whole corpus
+python -m lineage.ie.pipeline --ner links --relations classifier
+```
+
+Pages with `page_id % 10 < 3` are test pages, the others train pages: training never sees the test set.
+`relations.gold` can be stopped and resumed: it skips the paragraphs already annotated.
+
+### Output
+
+| Step | Output |
+|---|---|
+| `*.gold` | `data/{ner,linking,relations}/gold.jsonl` |
+| `relations.gold train` | `data/relations/train.jsonl` |
+| `relations.gold audit` | `data/relations/audit.csv` (fill the `ok` column) |
+| `*.evaluate --model X` | `data/{ner,linking,relations}/pred_X.jsonl` + table on screen |
+| `linking.biencoder` | `data/models/biencoder/` |
+| `relations.classifier` | `data/models/classifier/` |
+| `linking.evaluate --model blink` | `data/models/blink/` (downloaded weights, 2.5 GB) |
+| `pipeline` | `data/extracted.jsonl` |
+
+`data/extracted.jsonl`, one line per paragraph: the artists it mentions and the influences it states
+(`head` was influenced by `tail`, as page ids):
+
+```json
+{"passage_id": "38252:72", "artists": [38252, 155773],
+ "triples": [{"head": 155773, "tail": 38252, "relation": "influenced_by",
+              "evidence": "Their 90s albums ... influenced a generation of British acts, including Coldplay, ..."}]}
+```
+
+## 3. Graph
+
+```bash
+docker compose up -d                # start Neo4j (browser on http://localhost:7474)
+python -m lineage.kg.index          # rebuild the graph from data/
+```
+
+Each run deletes the graph and rebuilds it from the corpus and `data/extracted.jsonl`.
+With `--no-embeddings` it skips the paragraph embeddings (much faster; not needed until the RAG part).
+
+The graph:
+
+```
+(:Artist {page_id, name, shortdesc})
+(:Chunk {id, title, section, text, embedding})        a paragraph
+(:Chunk)-[:FROM]->(:Artist)                           the paragraph is on the artist's page
+(:Chunk)-[:MENTIONS]->(:Artist)                       the paragraph mentions the artist
+(:Artist)-[:INFLUENCED_BY {evidence, chunks}]->(:Artist)
+```
+
+Indexes: full-text (BM25) on paragraphs and artist names, vector (cosine) on paragraph embeddings.
