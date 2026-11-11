@@ -1,0 +1,60 @@
+"""Valuta un modello NER sulla GT e stampa il confronto con tutti i modelli già valutati.
+
+    python -m lineage.ie.ner.evaluate --model rules       (oppure gliner, llm)
+    python -m lineage.ie.ner.evaluate --model llm --llm <nome-modello>
+
+Una menzione è corretta se inizia e finisce esattamente come nella GT.
+"""
+import argparse
+import time
+
+from tqdm import tqdm
+
+from ... import jsonl
+from ...llm import spent
+from ...metrics import counts, micro
+from ..corpus import Corpus
+from . import MODELS, load_model
+from .gold import OUT
+
+
+def spans(mentions: list[dict]) -> set[tuple[int, int]]:
+    return {(m["start"], m["end"]) for m in mentions}
+
+
+def run(model, gold: list[dict], corpus: Corpus) -> list[dict]:
+    rows = []
+    for row in tqdm(gold):
+        start, cost = time.perf_counter(), spent(model)
+        mentions = model.find(corpus.by_id[row["passage_id"]])
+        rows.append({"passage_id": row["passage_id"], "mentions": [m.model_dump() for m in mentions],
+                     "seconds": time.perf_counter() - start, "cost": spent(model) - cost})
+    return rows
+
+
+def report(gold: list[dict]) -> None:
+    true = {r["passage_id"]: spans(r["mentions"]) for r in gold}
+    print(f"\n{'modello':<24}{'P':>6}{'R':>6}{'F1':>6}{'s/paragrafo':>13}{'$/1k paragrafi':>16}")
+    for path in sorted(OUT.glob("pred_*.jsonl")):
+        pred = [r for r in jsonl.read(path) if r["passage_id"] in true]
+        m = micro([counts(spans(r["mentions"]), true[r["passage_id"]]) for r in pred])
+        seconds = sum(r["seconds"] for r in pred) / len(pred)
+        dollars = sum(r["cost"] for r in pred) / len(pred) * 1000
+        print(f"{path.stem.removeprefix('pred_'):<24}{m['p']:6.2f}{m['r']:6.2f}{m['f1']:6.2f}{seconds:13.2f}{dollars:16.2f}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--model", required=True, choices=MODELS)
+    parser.add_argument("--llm", help="modello LLM (default: LLM_MODEL in .env)")
+    args = parser.parse_args()
+
+    corpus = Corpus()
+    gold = list(jsonl.read(OUT / "gold.jsonl"))
+    name = args.model + (f"__{args.llm.replace('/', '-')}" if args.llm else "")
+    jsonl.write(OUT / f"pred_{name}.jsonl", run(load_model(args.model, corpus, args.llm), gold, corpus))
+    report(gold)
+
+
+if __name__ == "__main__":
+    main()
