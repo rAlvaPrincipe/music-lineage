@@ -62,45 +62,79 @@ RELATIVE = {"who", "whom", "which", "that"}
 
 
 def children(tok, dep: str) -> list:
-    return [c for c in tok.children if c.dep_ == dep] if tok is not None else []
+    return [c for c in tok.children if c.dep_ == dep]
 
 
-def subject_of(verb, depth: int = 0) -> list:
-    """Il soggetto di un verbo; per "X formed in 1990 and influenced Y" lo cerca nel verbo coordinato."""
+def subject_of(verb) -> list:
+    """Il soggetto di un verbo. Se non ce l'ha, è quello del verbo da cui dipende:
+    in "X formed in 1990 and influenced Y" il soggetto di "influenced" è quello di "formed"."""
     subject = children(verb, "nsubj") + children(verb, "nsubjpass")
+    if subject and subject[0].lower_ in RELATIVE and verb.dep_ == "relcl":
+        return [verb.head]  # "Radiohead, who influenced Y": "who" sta per la parola da cui dipende la frase
     if subject:
-        return [verb.head] if subject[0].lower_ in RELATIVE and verb.dep_ == "relcl" else subject
-    if verb.dep_ in ("conj", "xcomp", "advcl", "ccomp") and depth < 3 and verb.head is not verb:
-        return subject_of(verb.head, depth + 1)
+        return subject
+    if verb.dep_ in ("conj", "xcomp", "advcl", "ccomp"):
+        return subject_of(verb.head)
     return []
 
 
-def arguments(rule: str, doc, ids: dict[str, int]) -> tuple[list, list]:
-    """I token dell'influenzato e dell'influencer. Lista vuota = il soggetto della pagina; None = non trovato."""
-    verb = doc[ids["verb"]] if "verb" in ids else None
-    noun = doc[ids["noun"]] if "noun" in ids else None
+def arguments(rule: str, t: dict) -> tuple[list, list | None]:
+    """I token dell'influenzato e dell'influencer, dai token trovati dal pattern (t).
+    Lista vuota = il soggetto della pagina; None = non trovato."""
     if rule == "passive":
+        verb = t["verb"]
         influenced = children(verb, "nsubjpass")
-        if influenced and influenced[0].lower_ in RELATIVE or not influenced and verb.dep_ in ("acl", "relcl"):
-            influenced = [verb.head]  # "a band influenced by Y", "Radiohead, who were influenced by Y"
-        return influenced, [doc[ids["influencer"]]]
+        if (influenced and influenced[0].lower_ in RELATIVE) or (not influenced and verb.dep_ in ("acl", "relcl")):
+            influenced = [verb.head]  # "Radiohead, who were influenced by Y", "a band influenced by Y"
+        return influenced, [t["influencer"]]
     if rule == "active":
-        return [doc[ids["influenced"]]], subject_of(verb)
+        return [t["influenced"]], subject_of(t["verb"])
     if rule == "cite_as":
-        cited = doc[ids["influencer"]]
+        verb, cited = t["verb"], t["influencer"]
         if cited.dep_ == "dobj":  # "X cited Y as ..."
             return subject_of(verb), [cited]
         return [p for agent in children(verb, "agent") for p in children(agent, "pobj")], [cited]  # "Y was cited ... by X"
+    noun = t["noun"]
     if rule == "influence_on":
-        influencer = (children(noun, "poss")
-                      or [p for of in noun.children if of.lower_ == "of" for p in children(of, "pobj")]
-                      or (subject_of(noun.head) if noun.dep_ in ("attr", "dobj") else [])
-                      or ([noun.head] if noun.dep_ == "appos" else None))  # "R.E.M., a major influence on X"
-        return [doc[ids["influenced"]]], influencer
+        influencer = (children(noun, "poss")                                                       # "Y's influence on X"
+                      or [p for of in noun.children if of.lower_ == "of" for p in children(of, "pobj")]  # "the influence of Y"
+                      or (subject_of(noun.head) if noun.dep_ in ("attr", "dobj") else [])            # "Y was an influence on X"
+                      or ([noun.head] if noun.dep_ == "appos" else None))                           # "Y, an influence on X"
+        return [t["influenced"]], influencer
     if rule == "influences_include":
-        return children(noun, "poss"), [doc[ids["influencer"]]]
+        return children(noun, "poss"), [t["influencer"]]
     influenced = children(noun, "poss") or (subject_of(noun.head) if noun.dep_ in ("dobj", "attr", "nsubj") else [])
-    return influenced, [doc[ids["influencer"]]]  # influence_from
+    return influenced, [t["influencer"]]  # influence_from
+
+
+def resolve(tok, tok2ent: dict[int, int], subject: int) -> list[int]:
+    """Gli artisti a cui si riferisce un token."""
+    if tok.i in tok2ent:  # una menzione
+        return [tok2ent[tok.i]]
+    for c in tok.children:  # "the band R.E.M."
+        if c.dep_ in ("appos", "compound") and c.i in tok2ent:
+            return [tok2ent[c.i]]
+    if tok.lower_ in SUBJECT_WORDS:  # "they", "his": il soggetto della pagina
+        return [subject]
+    for c in children(tok, "poss"):  # "their albums", "Pink Floyd's music"
+        if found := resolve(c, tok2ent, subject):
+            return found
+    for prep in children(tok, "prep"):  # "the soundtracks of X", "groups such as X and Y"
+        if prep.lower_ in ("of", "as", "including", "like"):
+            found = [e for p in children(prep, "pobj") for c in (p, *p.conjuncts) for e in resolve(c, tok2ent, subject)]
+            if found:
+                return found
+    named = any(c.dep_ in ("appos", "compound") and c.pos_ == "PROPN" for c in tok.children)
+    if tok.lemma_.lower() in SUBJECT_NOUNS and any(c.lower_ in ("the", "this") for c in tok.children) and not named:
+        return [subject]  # "the band", "this group": il soggetto della pagina
+    return []
+
+
+def entities(toks: list, tok2ent: dict[int, int], subject: int) -> list[int]:
+    """Gli artisti di una lista di token, comprese le coordinate ("X and Y"). Lista vuota = il soggetto."""
+    if not toks:
+        return [subject]
+    return [e for t in toks for c in (t, *t.conjuncts) for e in resolve(c, tok2ent, subject)]
 
 
 class RulesRE:
@@ -110,51 +144,22 @@ class RulesRE:
         for name, pattern in PATTERNS.items():
             self.matcher.add(name, [pattern])
 
-    def resolve(self, tok, tok2ent: dict[int, int], subject: int, depth: int = 0) -> list[int]:
-        """Da un token agli artisti: menzione, apposizione, "the soundtracks of X", "groups such as X",
-        pronomi e "the band" (= il soggetto della pagina)."""
-        if tok.i in tok2ent:
-            return [tok2ent[tok.i]]
-        for c in tok.children:
-            if c.dep_ in ("appos", "compound") and c.i in tok2ent:
-                return [tok2ent[c.i]]
-        if tok.lower_ in SUBJECT_WORDS:
-            return [subject]
-        if depth < 2:
-            for c in children(tok, "poss"):  # "Their albums", "Pink Floyd's music"
-                if found := self.resolve(c, tok2ent, subject, depth + 1):
-                    return found
-            nested = [e for prep in tok.children if prep.dep_ == "prep" and prep.lower_ in ("of", "as", "including", "like")
-                      for p in children(prep, "pobj") for c in (p, *p.conjuncts)
-                      for e in self.resolve(c, tok2ent, subject, depth + 1)]
-            if nested:
-                return nested
-        named = any(c.dep_ in ("appos", "compound") and c.pos_ == "PROPN" for c in tok.children)  # "the band R.E.M."
-        if tok.lemma_.lower() in SUBJECT_NOUNS and any(c.lower_ in ("the", "this") for c in tok.children) and not named:
-            return [subject]
-        return []
-
-    def entities(self, toks: list, tok2ent: dict[int, int], subject: int) -> list[int]:
-        if not toks:
-            return [subject]  # soggetto implicito della pagina
-        return [e for t in toks for c in (t, *t.conjuncts) for e in self.resolve(c, tok2ent, subject)]  # "X and Y"
-
     def extract(self, passage, mentions) -> list[Triple]:
         if not any(m.page_id != passage.page_id for m in mentions):
-            return []
+            return []  # c'è solo il soggetto della pagina: nessuna coppia possibile
         doc = self.nlp(passage.text)
         tok2ent = {}  # indice del token -> page_id dell'artista menzionato
         for m in mentions:
-            for t in doc.char_span(m.start, m.end, alignment_mode="expand") or []:
-                tok2ent[t.i] = m.page_id
+            for tok in doc.char_span(m.start, m.end, alignment_mode="expand") or []:
+                tok2ent[tok.i] = m.page_id
         triples = []
         for match_id, token_ids in self.matcher(doc):
             rule = self.nlp.vocab.strings[match_id]
-            influenced, influencer = arguments(rule, doc, dict(zip(ROLE_ORDER[rule], token_ids)))
+            influenced, influencer = arguments(rule, {role: doc[i] for role, i in zip(ROLE_ORDER[rule], token_ids)})
             if influencer is None:  # l'influencer non è nella frase: meglio nessuna relazione che una sbagliata
                 continue
             sentence = doc[token_ids[0]].sent.text
-            for head in self.entities(influenced, tok2ent, passage.page_id):
-                for tail in self.entities(influencer, tok2ent, passage.page_id):
+            for head in entities(influenced, tok2ent, passage.page_id):
+                for tail in entities(influencer, tok2ent, passage.page_id):
                     triples.append(Triple(head=head, tail=tail, evidence=sentence))
         return unique(triples)

@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from ...llm import LLM
 from ..corpus import Corpus
-from .dictionary import DictionaryLinker
+from .dictionary import Dictionary
 
 PROMPT = ("Link the mention in [[double brackets]] to the Wikipedia page it refers to. "
           "Answer with the id of one candidate page, or null if none of them is right.")
@@ -17,7 +17,7 @@ class Choice(BaseModel):
 class LLMLinker:
     def __init__(self, corpus: Corpus, model: str | None = None):
         self.corpus = corpus
-        self.dictionary = DictionaryLinker(corpus)
+        self.dictionary = Dictionary(corpus)
         self.llm = LLM(model)
 
     def link(self, passage, mentions) -> list[int | None]:

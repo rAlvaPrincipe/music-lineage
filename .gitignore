@@ -4,4 +4,3 @@ __pycache__/
 *.egg-info/
 data/*
 !data/seeds.txt
-!data/prices.json

@@ -22,7 +22,6 @@ def load_model(name: str, corpus, llm: str | None = None):
     if name == "end2end":
         from ..end2end import End2End
         return End2End(corpus, llm)
-    raise SystemExit(f"modello sconosciuto: {name}")
 
 
 def unique(triples: list[Triple]) -> list[Triple]:

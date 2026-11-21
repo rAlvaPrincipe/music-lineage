@@ -32,7 +32,7 @@ def annotate(corpus: Corpus, split: str) -> None:
         if passage.passage_id not in done:
             triples = gt.extract(passage, ner.find(passage))
             jsonl.append(path, {"passage_id": passage.passage_id, "triples": [t.model_dump() for t in triples]})
-    print(f"-> {path} (spesi ${gt.llm.cost:.2f})")
+    print(f"-> {path} ({gt.llm.tokens} token)")
 
 
 def audit(corpus: Corpus) -> None:

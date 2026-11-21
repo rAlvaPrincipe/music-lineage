@@ -15,12 +15,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-rules = ["spacy>=3.7"]
-encoder = ["torch>=2.2", "transformers>=4.51.3", "accelerate>=0.30", "gliner>=0.2.20", "glirel>=1.2",
-           "loguru", "sentencepiece", "protobuf"]   # loguru: dipendenza non dichiarata di glirel
-e2e = ["langchain-openai>=0.3", "langchain-experimental>=0.3"]
+ie = ["spacy>=3.7", "torch>=2.2", "transformers>=4.51.3", "gliner>=0.2.20", "sentencepiece", "protobuf",
+      "langchain-openai>=0.3", "langchain-experimental>=0.3"]
 index = ["sentence-transformers>=3.0"]
-all = ["lineage[rules,encoder,e2e,index]"]
+all = ["lineage[ie,index]"]
 
 [build-system]
 requires = ["hatchling"]

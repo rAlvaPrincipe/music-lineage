@@ -1,6 +1,6 @@
 """Valuta un modello di linking sulla GT e stampa il confronto con tutti i modelli già valutati.
 
-    python -m lineage.ie.linking.evaluate --model dictionary    (blink, biencoder, biencoder-zero-shot, llm)
+    python -m lineage.ie.linking.evaluate --model biencoder-zero-shot    (blink, biencoder, llm)
 
 I modelli ricevono il paragrafo senza link e le menzioni della GT: devono trovare la pagina giusta.
 Metrica: accuracy, cioè la quota di menzioni collegate alla pagina giusta, su tutte e sulle ambigue.
@@ -11,7 +11,7 @@ import time
 from tqdm import tqdm
 
 from ... import jsonl
-from ...llm import spent
+from ...llm import tokens_used
 from ...schema import Mention
 from ..corpus import Corpus
 from . import MODELS, load_model
@@ -23,16 +23,16 @@ def run(model, gold: list[dict], corpus: Corpus) -> list[dict]:
     for row in tqdm(gold):
         passage = corpus.by_id[row["passage_id"]].model_copy(update={"links": []})  # i link sarebbero la risposta
         mentions = [Mention(start=m["start"], end=m["end"], text=m["text"]) for m in row["mentions"]]
-        start, cost = time.perf_counter(), spent(model)
+        start, used = time.perf_counter(), tokens_used(model)
         predicted = model.link(passage, mentions)
         rows.append({"passage_id": row["passage_id"], "predicted": predicted,
-                     "seconds": time.perf_counter() - start, "cost": spent(model) - cost})
+                     "seconds": time.perf_counter() - start, "tokens": tokens_used(model) - used})
     return rows
 
 
 def report(gold: list[dict]) -> None:
     true = {r["passage_id"]: r["mentions"] for r in gold}
-    print(f"\n{'modello':<24}{'accuracy':>10}{'ambigue':>10}{'s/paragrafo':>13}{'$/1k paragrafi':>16}")
+    print(f"\n{'modello':<24}{'accuracy':>10}{'ambigue':>10}{'s/paragrafo':>13}{'token/paragrafo':>17}")
     for path in sorted(OUT.glob("pred_*.jsonl")):
         pred = [r for r in jsonl.read(path) if r["passage_id"] in true]
         results = [(page_id == m["page_id"], m["ambiguous"])
@@ -41,8 +41,8 @@ def report(gold: list[dict]) -> None:
         ambiguous = [ok for ok, amb in results if amb]
         accuracy_ambiguous = sum(ambiguous) / len(ambiguous) if ambiguous else 0.0
         seconds = sum(r["seconds"] for r in pred) / len(pred)
-        dollars = sum(r["cost"] for r in pred) / len(pred) * 1000
-        print(f"{path.stem.removeprefix('pred_'):<24}{accuracy:10.2f}{accuracy_ambiguous:10.2f}{seconds:13.2f}{dollars:16.2f}")
+        tokens = sum(r["tokens"] for r in pred) / len(pred)
+        print(f"{path.stem.removeprefix('pred_'):<24}{accuracy:10.2f}{accuracy_ambiguous:10.2f}{seconds:13.2f}{tokens:17.0f}")
     print(f"menzioni ambigue: {sum(m['ambiguous'] for ms in true.values() for m in ms)} su "
           f"{sum(len(ms) for ms in true.values())}")
 

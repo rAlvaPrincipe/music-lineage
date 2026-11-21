@@ -14,19 +14,19 @@ from langchain_openai import ChatOpenAI
 from ..llm import LLM
 from ..schema import Triple
 from .corpus import Corpus
-from .linking.dictionary import DictionaryLinker
+from .linking.dictionary import Dictionary
 from .relations import unique
 
 
 class End2End:
     def __init__(self, corpus: Corpus, model: str | None = None):
         self.corpus = corpus
-        self.llm = LLM(model)  # configurazione da .env e conto dei costi
+        self.llm = LLM(model)  # configurazione da .env e conto dei token
         chat = ChatOpenAI(model=self.llm.model, base_url=str(self.llm.client.base_url),
                           api_key=self.llm.client.api_key, temperature=0)
         self.transformer = LLMGraphTransformer(llm=chat, allowed_nodes=["Artist"],
                                                allowed_relationships=[("Artist", "INFLUENCED_BY", "Artist")])
-        self.dictionary = DictionaryLinker(corpus, kb=corpus.artists)
+        self.dictionary = Dictionary(corpus, kb=corpus.artists)
 
     def extract(self, passage, mentions=None) -> list[Triple]:
         """Le menzioni vengono ignorate: le entità le trova il modello."""
@@ -34,7 +34,7 @@ class End2End:
         with get_usage_metadata_callback() as callback:
             graph = self.transformer.convert_to_graph_documents([Document(page_content=text)])[0]
         for usage in callback.usage_metadata.values():
-            self.llm.add_usage(usage["input_tokens"], usage["output_tokens"])
+            self.llm.tokens += usage["total_tokens"]
         triples = []
         for relation in graph.relationships:  # (source)-[:INFLUENCED_BY]->(target)
             head = self.dictionary.candidates(str(relation.source.id), k=1)

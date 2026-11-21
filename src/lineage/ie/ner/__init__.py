@@ -1,13 +1,13 @@
 """NER: trovare nel testo le menzioni di artisti.
 
 Ogni modello ha il metodo find(passage) -> list[Mention]. Il page_id resta None: lo riempie il linking.
-GT: i link di Wikipedia (gold.py). Modelli: rules.py, gliner.py, llm.py.
+GT: i link di Wikipedia (gold.py). Modelli: rules.py, gliner.py, bert.py, llm.py.
 """
 import re
 
 from ...schema import Mention
 
-MODELS = ["rules", "gliner", "llm"]
+MODELS = ["rules", "gliner", "bert", "llm"]
 
 
 def load_model(name: str, corpus, llm: str | None = None):
@@ -20,10 +20,12 @@ def load_model(name: str, corpus, llm: str | None = None):
     if name == "gliner":
         from .gliner import GlinerNER
         return GlinerNER()
+    if name == "bert":
+        from .bert import BertNER
+        return BertNER()
     if name == "llm":
         from .llm import LLMNER
         return LLMNER(llm)
-    raise SystemExit(f"modello sconosciuto: {name}")
 
 
 def find_all(name: str, text: str):

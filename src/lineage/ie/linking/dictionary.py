@@ -1,11 +1,12 @@
-"""Baseline del linking: un dizionario nome -> pagine, costruito dai link delle pagine di train.
-Ogni menzione va alla pagina a cui quel nome punta più spesso (la "commonness" di TagMe e Wikifier)."""
+"""Dizionario nome -> pagine, costruito dai link delle pagine di train.
+I candidati di un nome sono le pagine a cui punta più spesso (la "commonness" di TagMe e Wikifier).
+Lo usano llm.py, per proporre i candidati all'LLM, e end2end.py, per tradurre i nomi in page_id."""
 from collections import Counter, defaultdict
 
 from ..corpus import Corpus, short_title
 
 
-class DictionaryLinker:
+class Dictionary:
     def __init__(self, corpus: Corpus, kb: set[int] | None = None):
         self.kb = kb or set(corpus.pages)  # le pagine tra cui scegliere
         self.counts = defaultdict(Counter)  # nome (minuscolo) -> {page_id: quante volte}
@@ -22,10 +23,3 @@ class DictionaryLinker:
         """Le k pagine del knowledge base a cui name punta più spesso."""
         ranked = self.counts.get(name.lower(), Counter()).most_common()
         return [page_id for page_id, _ in ranked if page_id in self.kb][:k]
-
-    def link(self, passage, mentions) -> list[int | None]:
-        result = []
-        for m in mentions:
-            best = self.candidates(m.text, k=1)
-            result.append(best[0] if best else None)
-        return result

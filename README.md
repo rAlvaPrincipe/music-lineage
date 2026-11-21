@@ -60,8 +60,8 @@ To start from scratch, delete `data/pages.jsonl` and `data/passages.jsonl`.
 
 Three phases, each with several methods to compare:
 
-- **NER**: find artist names in a paragraph (rules, GLiNER, LLM).
-- **Linking**: connect each name to its Wikipedia page (dictionary, BLINK, bi-encoder, LLM).
+- **NER**: find artist names in a paragraph (rules, GLiNER, BERT, LLM).
+- **Linking**: connect each name to its Wikipedia page (BLINK, bi-encoder, LLM).
 - **Relations**: decide who influenced whom (rules, classifier, LLM, GoLLIE-style LLM, end-to-end LLM).
 
 The LLM methods use `LLM_*` in `.env`; the ground truth of the relations uses a stronger LLM, `GT_*`.
@@ -73,25 +73,25 @@ The LLM methods use `LLM_*` in `.env`; the ground truth of the relations uses a 
 python -m lineage.ie.pipeline
 ```
 
-Defaults are `--ner links --linking dictionary --relations rules`.
+Defaults are `--ner links --linking biencoder-zero-shot --relations rules`.
 With `--ner links` the linking is skipped: the links already point to a page.
 
 ### Comparing methods
 
 Each phase has the same scheme: `gold` builds the test set, `evaluate --model X` runs method X on it
-and prints a table with all the methods evaluated so far (P/R/F1, seconds per paragraph, $ per 1k paragraphs).
+and prints a table with all the methods evaluated so far (P/R/F1, seconds and LLM tokens per paragraph).
 Add `--llm <model>` to try another LLM without changing `.env`.
 
 ```bash
 # NER: the gold names are the Wikipedia links
 python -m lineage.ie.ner.gold                              # test set from 300 test paragraphs
-python -m lineage.ie.ner.evaluate --model rules            # also: gliner, llm
+python -m lineage.ie.ner.bert                              # train BERT on 3000 train paragraphs
+python -m lineage.ie.ner.evaluate --model rules            # also: gliner, bert, llm
 
 # Linking: the gold pages are the link targets, hidden from the methods
 python -m lineage.ie.linking.gold                          # test set from 300 test paragraphs
 python -m lineage.ie.linking.biencoder                     # train the small bi-encoder on the train links
-python -m lineage.ie.linking.evaluate --model dictionary   # also: blink, biencoder, biencoder-zero-shot, llm
-python -m lineage.ie.linking.clustering                    # group mentions without a KB (B³ score)
+python -m lineage.ie.linking.evaluate --model blink        # also: biencoder, biencoder-zero-shot, llm
 
 # Relations: the gold relations come from the strong LLM (GT_* in .env)
 python -m lineage.ie.relations.gold test                   # test set: 300 test paragraphs
@@ -115,6 +115,7 @@ Pages with `page_id % 10 < 3` are test pages, the others train pages: training n
 | `relations.gold train` | `data/relations/train.jsonl` |
 | `relations.gold audit` | `data/relations/audit.csv` (fill the `ok` column) |
 | `*.evaluate --model X` | `data/{ner,linking,relations}/pred_X.jsonl` + table on screen |
+| `ner.bert` | `data/models/ner/` |
 | `linking.biencoder` | `data/models/biencoder/` |
 | `relations.classifier` | `data/models/classifier/` |
 | `linking.evaluate --model blink` | `data/models/blink/` (downloaded weights, 2.5 GB) |

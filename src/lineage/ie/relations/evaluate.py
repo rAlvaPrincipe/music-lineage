@@ -14,7 +14,7 @@ import time
 from tqdm import tqdm
 
 from ... import jsonl
-from ...llm import spent
+from ...llm import tokens_used
 from ...metrics import bootstrap_f1, counts, micro
 from ..corpus import Corpus
 from ..ner.gold import LinksNER
@@ -28,10 +28,10 @@ def run(model, gold: list[dict], corpus: Corpus) -> list[dict]:
     for row in tqdm(gold):
         passage = corpus.by_id[row["passage_id"]]
         mentions = ner.find(passage)
-        start, cost = time.perf_counter(), spent(model)
+        start, used = time.perf_counter(), tokens_used(model)
         triples = model.extract(passage, mentions)
         rows.append({"passage_id": row["passage_id"], "triples": [t.model_dump() for t in triples],
-                     "seconds": time.perf_counter() - start, "cost": spent(model) - cost})
+                     "seconds": time.perf_counter() - start, "tokens": tokens_used(model) - used})
     return rows
 
 
@@ -42,7 +42,7 @@ def pairs(triples: list[dict]) -> set[tuple[int, int]]:
 def report(gold: list[dict]) -> None:
     true = {r["passage_id"]: pairs(r["triples"]) for r in gold}
     print(f"\n{'modello':<24}{'P':>6}{'R':>6}{'F1':>6}{'IC 95%':>13}{'F1 senza dir.':>15}"
-          f"{'s/paragrafo':>13}{'$/1k paragrafi':>16}")
+          f"{'s/paragrafo':>13}{'token/paragrafo':>17}")
     for path in sorted(OUT.glob("pred_*.jsonl")):
         pred = [r for r in jsonl.read(path) if r["passage_id"] in true]
         items = [counts(pairs(r["triples"]), true[r["passage_id"]]) for r in pred]
@@ -50,9 +50,9 @@ def report(gold: list[dict]) -> None:
                       for r in pred]
         m, (low, high) = micro(items), bootstrap_f1(items)
         seconds = sum(r["seconds"] for r in pred) / len(pred)
-        dollars = sum(r["cost"] for r in pred) / len(pred) * 1000
+        tokens = sum(r["tokens"] for r in pred) / len(pred)
         print(f"{path.stem.removeprefix('pred_'):<24}{m['p']:6.2f}{m['r']:6.2f}{m['f1']:6.2f}"
-              f"{f'{low:.2f}-{high:.2f}':>13}{micro(undirected)['f1']:15.2f}{seconds:13.2f}{dollars:16.2f}")
+              f"{f'{low:.2f}-{high:.2f}':>13}{micro(undirected)['f1']:15.2f}{seconds:13.2f}{tokens:17.0f}")
 
 
 def main():

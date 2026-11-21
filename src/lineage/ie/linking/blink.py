@@ -23,11 +23,9 @@ MENTION_LEN, ENTITY_LEN = 32, 128  # lunghezze massime in token, come nella conf
 
 
 def load_encoder(weights: dict, prefix: str) -> BertModel:
-    """Uno dei due BERT contenuti nel file dei pesi (le chiavi hanno gli stessi nomi di transformers)."""
+    """Uno dei due BERT contenuti nel file dei pesi: le chiavi hanno gli stessi nomi di transformers."""
     model = BertModel(BertConfig.from_pretrained(BERT))
-    result = model.load_state_dict({k.removeprefix(prefix): v for k, v in weights.items() if k.startswith(prefix)},
-                                   strict=False)
-    assert all("position_ids" in k for k in result.missing_keys), result.missing_keys  # pesi caricati davvero
+    model.load_state_dict({k.removeprefix(prefix): v for k, v in weights.items() if k.startswith(prefix)})
     return model.eval()
 
 
