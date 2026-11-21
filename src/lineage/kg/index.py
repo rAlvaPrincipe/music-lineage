@@ -6,16 +6,16 @@
 
 Ogni volta il grafo viene cancellato e ricostruito dai file in data/: Neo4j è una copia dei file.
 
-    (:Artist {page_id, name, shortdesc})
+    (:Artist {page_id, name, shortdesc, country})      shortdesc e country solo per le pagine scaricate
+    (:Genre {name})                                    dall'infobox, es. "Art rock"
     (:Chunk {id, title, section, text, embedding})     un paragrafo di Wikipedia
+    (:Artist)-[:HAS_GENRE]->(:Genre)
     (:Chunk)-[:FROM]->(:Artist)                        il paragrafo è nella pagina dell'artista
     (:Chunk)-[:MENTIONS]->(:Artist)                    il paragrafo nomina l'artista
     (:Artist)-[:INFLUENCED_BY {evidence, chunks}]->(:Artist)
                                                        evidence[i] è una frase del paragrafo chunks[i]
 """
 import argparse
-
-from sentence_transformers import SentenceTransformer
 
 from .. import jsonl
 from ..config import EMBED_MODEL, EXTRACTED
@@ -29,6 +29,7 @@ SCHEMA = [
     # Vincoli di unicità: fanno anche da indice per trovare un nodo dal suo id
     "CREATE CONSTRAINT artist_id IF NOT EXISTS FOR (a:Artist) REQUIRE a.page_id IS UNIQUE",
     "CREATE CONSTRAINT chunk_id IF NOT EXISTS FOR (c:Chunk) REQUIRE c.id IS UNIQUE",
+    "CREATE CONSTRAINT genre_name IF NOT EXISTS FOR (g:Genre) REQUIRE g.name IS UNIQUE",
     # Full-text (Lucene, BM25): ricerca per parole nei paragrafi e nei nomi
     "CREATE FULLTEXT INDEX chunk_text IF NOT EXISTS FOR (c:Chunk) ON EACH [c.title, c.section, c.text]",
     "CREATE FULLTEXT INDEX artist_name IF NOT EXISTS FOR (a:Artist) ON EACH [a.name]",
@@ -37,7 +38,18 @@ SCHEMA = [
 ]
 
 ARTISTS = """UNWIND $rows AS r
-CREATE (:Artist {page_id: r.page_id, name: r.name, shortdesc: r.shortdesc})"""
+CREATE (:Artist {page_id: r.page_id, name: r.name})"""
+
+# Delle pagine scaricate sappiamo di più: short description e dati dell'infobox
+PAGES = """UNWIND $rows AS r
+MATCH (a:Artist {page_id: r.page_id})
+SET a.shortdesc = r.shortdesc, a.country = r.country"""
+
+# Lo stesso genere è di molti artisti: MERGE crea il nodo la prima volta, poi lo ritrova
+GENRES = """UNWIND $rows AS r
+MATCH (a:Artist {page_id: r.page_id})
+MERGE (g:Genre {name: r.genre})
+CREATE (a)-[:HAS_GENRE]->(g)"""
 
 CHUNKS = """UNWIND $rows AS r
 MATCH (a:Artist {page_id: r.page_id})
@@ -75,14 +87,15 @@ def main() -> None:
     for query in SCHEMA:
         run(query)
 
-    write(ARTISTS, [{"page_id": i, "name": corpus.names[i],
-                     "shortdesc": corpus.pages[i].shortdesc if i in corpus.pages else None}
-                    for i in corpus.artists])
+    write(ARTISTS, [{"page_id": i, "name": corpus.names[i]} for i in corpus.artists])
+    write(PAGES, [p.model_dump() for p in corpus.pages.values()])
+    write(GENRES, [{"page_id": p.page_id, "genre": g} for p in corpus.pages.values() for g in p.genres])
     write(CHUNKS, [p.model_dump(exclude={"links"}) for p in corpus.passages])
     write(MENTIONS, [{"chunk": row["passage_id"], "artist": i} for row in extracted for i in row["artists"]])
     write(INFLUENCES, [{**t, "chunk": row["passage_id"]} for row in extracted for t in row["triples"]])
 
     if not args.no_embeddings:
+        from sentence_transformers import SentenceTransformer  # serve solo qui: con --no-embeddings non va installato
         model = SentenceTransformer(EMBED_MODEL)
         # Titolo e sezione fanno da intestazione: "Their albums..." da solo non dice di chi si parla
         texts = [f"{p.title} — {p.section}\n{p.text}" for p in corpus.passages]

@@ -1,4 +1,4 @@
-"""Dall'HTML di una pagina Wikipedia ai paragrafi di prosa, con sezione e link."""
+"""Dall'HTML di una pagina Wikipedia ai paragrafi di prosa (con sezione e link) e ai dati dell'infobox."""
 from urllib.parse import unquote
 
 from bs4 import BeautifulSoup, NavigableString
@@ -9,6 +9,12 @@ from ..schema import Link, Passage
 SKIP_SECTIONS = {"References", "Notes", "Citations", "Sources", "External links", "Further reading",
                  "See also", "Discography", "Filmography", "Awards and nominations", "Band members",
                  "Members", "Personnel"}
+
+# La nazione è l'ultima parte del luogo ("Abingdon, Oxfordshire, England"): le varianti diventano un nome solo
+COUNTRIES = {"England": "United Kingdom", "Scotland": "United Kingdom", "Wales": "United Kingdom",
+             "Northern Ireland": "United Kingdom", "UK": "United Kingdom", "U.K.": "United Kingdom",
+             "U.S.": "United States", "US": "United States", "USA": "United States", "U.S.A.": "United States",
+             "West Germany": "Germany", "East Germany": "Germany"}
 
 
 def link_target(href: str) -> str | None:
@@ -62,3 +68,31 @@ def passages(html: str, page_id: int, title: str) -> list[Passage]:
                                       section=f"{section} > {subsection}" if subsection else section,
                                       text=text, links=links))
     return result
+
+
+def country(place: str) -> str:
+    """'Abingdon, Oxfordshire, England' -> 'United Kingdom'."""
+    last = place.split(",")[-1].strip()
+    return COUNTRIES.get(last, last)
+
+
+def infobox(html: str) -> tuple[str, list[str]]:
+    """Nazione e generi dall'infobox, la tabella in alto a destra della pagina.
+    È informazione semi-strutturata: non serve l'IE, basta leggere le righe "Origin" e "Genres"."""
+    soup = BeautifulSoup(html, "lxml")
+    for tag in soup.select("sup"):  # note [1]
+        tag.decompose()
+    origin, genres = "", []
+    for row in soup.select("table.infobox tr"):
+        label, data = row.find("th"), row.find("td")
+        if label and data:
+            name = label.get_text(strip=True)
+            if name == "Origin":
+                origin = " ".join(data.get_text().split())
+            elif name.startswith("Genre"):  # "Genre" se è uno solo, "Genres" se sono più
+                targets = [link_target(a.get("href", "")) for a in data.find_all("a")]
+                genres = [t for t in targets if t]
+    birthplace = soup.select_one("table.infobox .birthplace")
+    if not origin and birthplace:  # per molti musicisti c'è solo il luogo di nascita
+        origin = " ".join(birthplace.get_text().split())
+    return country(origin), genres

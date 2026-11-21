@@ -9,7 +9,7 @@ non vengono riscaricate: i loro link si leggono da data/passages.jsonl e la visi
 Quindi, dopo un'interruzione (Ctrl+C), basta rilanciare lo stesso comando.
 
 Output:
-    data/pages.jsonl      una riga per artista
+    data/pages.jsonl      una riga per artista, con nazione e generi dall'infobox
     data/passages.jsonl   una riga per paragrafo, con i link risolti (page_id, is_artist)
 """
 import argparse
@@ -20,7 +20,7 @@ from collections import deque
 from ..config import PAGES, PASSAGES
 from ..schema import Page
 from . import wikipedia
-from .parse import passages
+from .parse import infobox, passages
 
 # Regola sulla short description: "English rock band" è un artista, "1997 studio album by Radiohead" no.
 ARTIST = re.compile(r"\b(band|musician|singer|songwriter|rapper|composer|guitarist|bassist|drummer|pianist|"
@@ -84,13 +84,19 @@ def resolve_links(items: list, known: dict) -> None:
                 link.is_artist = is_artist(info["shortdesc"])
 
 
-def save(page: dict, items: list, distance: int) -> None:
+def resolve_genres(titles: list[str], known: dict) -> list[str]:
+    """I generi con il titolo canonico ("Hip hop music" -> "Hip-hop"): così ogni genere è un nodo solo."""
+    known.update(wikipedia.resolve([t for t in titles if t not in known]))
+    return list(dict.fromkeys(known[t]["title"] for t in titles if t in known))  # senza doppioni
+
+
+def save(page: dict, items: list, distance: int, country: str, genres: list[str]) -> None:
     """Prima i paragrafi, poi la pagina: una pagina presente in pages.jsonl è completa."""
     with open(PASSAGES, "a", encoding="utf-8") as f:
         f.writelines(p.model_dump_json() + "\n" for p in items)
     shortdesc = (page["properties"] or {}).get("wikibase-shortdesc", "")
     row = Page(page_id=page["pageid"], title=page["title"], shortdesc=shortdesc, depth=distance,
-               url="https://en.wikipedia.org/wiki/" + page["title"].replace(" ", "_"))
+               url="https://en.wikipedia.org/wiki/" + page["title"].replace(" ", "_"), country=country, genres=genres)
     with open(PAGES, "a", encoding="utf-8") as f:
         f.write(row.model_dump_json() + "\n")
 
@@ -116,7 +122,8 @@ def crawl(seeds: list[tuple[int, str]], depth: int, max_pages: int) -> None:
                 continue
             items = passages(page["text"], page_id, page["title"])
             resolve_links(items, known)
-            save(page, items, distance)
+            country, genres = infobox(page["text"])
+            save(page, items, distance, country, resolve_genres(genres, known))
             artist_links[page_id] = [(link.target_id, link.target)
                                      for p in items for link in p.links if link.is_artist]
             print(f"{len(artist_links)}/{max_pages}  {title}  (distanza {distance}, in coda {len(queue)})")

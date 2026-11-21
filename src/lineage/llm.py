@@ -1,0 +1,65 @@
+"""Client LLM unico per qualunque endpoint compatibile con l'API OpenAI (OpenAI, Ollama, Groq, ...).
+
+Tiene il conto dei token usati, per confrontare i modelli.
+"""
+import json
+import os
+import re
+
+from openai import BadRequestError, OpenAI
+from pydantic import BaseModel
+
+from .config import env
+
+
+def clean(content: str) -> str:
+    """Toglie i blocchi <think> dei modelli di ragionamento e i recinti ``` attorno all'output."""
+    content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+    if content.startswith("```"):
+        content = content.split("\n", 1)[1].rsplit("```", 1)[0]
+    return content.strip()
+
+
+class LLM:
+    """prefix="LLM" per i modelli da valutare, prefix="GT" per il modello che crea la ground truth."""
+
+    def __init__(self, model: str | None = None, prefix: str = "LLM"):
+        self.model = model or env(f"{prefix}_MODEL")
+        if not self.model:
+            raise SystemExit(f"Imposta {prefix}_MODEL nel file .env")
+        api_key = env(f"{prefix}_API_KEY") or os.getenv("OPENAI_API_KEY") or "not-needed"
+        self.client = OpenAI(base_url=env(f"{prefix}_BASE_URL"), api_key=api_key)
+        temperature = env(f"{prefix}_TEMPERATURE")
+        self.temperature = float(temperature) if temperature is not None else None
+        self.reasoning_effort = env(f"{prefix}_REASONING_EFFORT")
+        self.tokens = 0  # token usati finora, input + output
+
+    def _create(self, messages: list[dict], **kwargs) -> str:
+        params = {"model": self.model, "messages": messages, **kwargs}
+        if self.temperature is not None:
+            params["temperature"] = self.temperature
+        if self.reasoning_effort:
+            params["reasoning_effort"] = self.reasoning_effort
+        response = self.client.chat.completions.create(**params)
+        if response.usage:
+            self.tokens += response.usage.total_tokens
+        return response.choices[0].message.content or ""
+
+    def text(self, messages: list[dict]) -> str:
+        return clean(self._create(messages))
+
+    def structured(self, messages: list[dict], schema: type[BaseModel]) -> BaseModel:
+        """Risposta vincolata a uno schema Pydantic (JSON schema). Se il provider non lo supporta, JSON mode."""
+        json_schema = schema.model_json_schema()
+        try:
+            content = self._create(messages, response_format={
+                "type": "json_schema", "json_schema": {"name": schema.__name__, "schema": json_schema}})
+        except BadRequestError:
+            hint = {"role": "system", "content": "Reply only with JSON matching this schema:\n" + json.dumps(json_schema)}
+            content = self._create([*messages, hint], response_format={"type": "json_object"})
+        return schema.model_validate_json(clean(content))
+
+
+def tokens_used(model) -> int:
+    """Token usati finora da un modello di IE (0 per i modelli che non usano un LLM)."""
+    return model.llm.tokens if hasattr(model, "llm") else 0

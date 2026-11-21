@@ -1,11 +1,9 @@
-"""I contratti condivisi da tutte le fasi."""
-from __future__ import annotations
-
+"""I dati che passano tra le fasi."""
 from pydantic import BaseModel, Field
 
 
 class Link(BaseModel):
-    start: int                     # offset nel testo del paragrafo
+    start: int                     # posizione nel testo del paragrafo
     end: int
     anchor: str
     target: str                    # titolo della pagina linkata (canonico, dopo i redirect)
@@ -19,12 +17,14 @@ class Page(BaseModel):
     url: str
     shortdesc: str = ""
     depth: int = 0                 # distanza dai seed nel crawl
+    country: str = ""              # dall'infobox, es. "United Kingdom"
+    genres: list[str] = Field(default_factory=list)  # dall'infobox: titoli delle pagine dei generi
 
 
 class Passage(BaseModel):
-    """Un paragrafo di prosa: unità di estrazione, di indicizzazione e di evidenza."""
+    """Un paragrafo di prosa: l'unità su cui lavorano IE e RAG."""
     passage_id: str                # "<page_id>:<n>"
-    page_id: int                   # l'artista di cui parla la pagina (soggetto)
+    page_id: int                   # l'artista di cui parla la pagina
     title: str
     section: str                   # es. "History > Formation"
     text: str
@@ -32,11 +32,11 @@ class Passage(BaseModel):
 
 
 class Mention(BaseModel):
+    """Un artista citato nel testo. page_id lo riempie il linking (None = non ancora collegato)."""
     start: int
     end: int
     text: str
-    page_id: int
-    source: str                    # link | propagated | subject | gliner
+    page_id: int | None = None
 
 
 class Triple(BaseModel):
@@ -44,18 +44,4 @@ class Triple(BaseModel):
     head: int                      # page_id dell'artista influenzato
     tail: int                      # page_id dell'artista che influenza
     relation: str = "influenced_by"
-    evidence: str = ""
-    confidence: float | None = None
-
-
-class Run(BaseModel):
-    """Output di un estrattore su un paragrafo, con i costi."""
-    passage_id: str
-    method: str
-    triples: list[Triple] = Field(default_factory=list)
-    entities: list[int] | None = None   # artisti trovati (per valutare la NER)
-    latency_s: float = 0.0
-    tokens_in: int = 0
-    tokens_out: int = 0
-    cost_usd: float = 0.0
-    extra: dict = Field(default_factory=dict)  # es. entità inventate, errori
+    evidence: str = ""             # la frase che lo dice
