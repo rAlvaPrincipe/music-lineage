@@ -18,6 +18,7 @@ from transformers import AutoModel, AutoTokenizer
 from ...config import MODELS
 from ..corpus import Corpus
 
+DEVICE = torch.accelerator.current_accelerator(check_available=True) or "cpu"  # la GPU (cuda, mps) se c'è
 BASE = "sentence-transformers/all-MiniLM-L6-v2"
 TRAINED = str(MODELS / "biencoder")
 
@@ -35,7 +36,7 @@ def entity_text(corpus: Corpus, page_id: int) -> str:
 
 def embed(model, tokenizer, texts: list[str]) -> torch.Tensor:
     """Media dei vettori dei token (mean pooling), normalizzata: il prodotto scalare diventa il coseno."""
-    batch = tokenizer(texts, padding=True, truncation=True, max_length=128, return_tensors="pt")
+    batch = tokenizer(texts, padding=True, truncation=True, max_length=128, return_tensors="pt").to(DEVICE)
     tokens = model(**batch).last_hidden_state
     mask = batch["attention_mask"].unsqueeze(-1)
     return F.normalize((tokens * mask).sum(dim=1) / mask.sum(dim=1), dim=-1)
@@ -44,7 +45,7 @@ def embed(model, tokenizer, texts: list[str]) -> torch.Tensor:
 class BiEncoderLinker:
     def __init__(self, corpus: Corpus, path: str = TRAINED):
         self.tokenizer = AutoTokenizer.from_pretrained(path)
-        self.model = AutoModel.from_pretrained(path).eval()
+        self.model = AutoModel.from_pretrained(path).to(DEVICE).eval()
         self.page_ids = sorted(corpus.pages)
         texts = [entity_text(corpus, i) for i in self.page_ids]
         with torch.no_grad():
@@ -68,7 +69,7 @@ def train(corpus: Corpus, epochs: int, batch_size: int = 32, lr: float = 2e-5) -
     print(f"{len(pairs)} coppie di addestramento")
 
     tokenizer = AutoTokenizer.from_pretrained(BASE)
-    model = AutoModel.from_pretrained(BASE)
+    model = AutoModel.from_pretrained(BASE).to(DEVICE)
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
     model.train()
     for epoch in range(epochs):
@@ -78,7 +79,7 @@ def train(corpus: Corpus, epochs: int, batch_size: int = 32, lr: float = 2e-5) -
             scores = embed(model, tokenizer, list(mentions)) @ embed(model, tokenizer, list(entities)).T
             # la pagina giusta della menzione j è la j-esima: le risposte corrette sono sulla diagonale.
             # x20 rende la softmax più netta (è l'inverso della "temperatura").
-            loss = F.cross_entropy(scores * 20, torch.arange(len(mentions)))
+            loss = F.cross_entropy(scores * 20, torch.arange(len(mentions), device=DEVICE))
             loss.backward()
             optimizer.step()
             optimizer.zero_grad()

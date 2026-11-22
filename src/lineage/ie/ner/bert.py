@@ -19,6 +19,7 @@ from ...schema import Mention
 from ..corpus import Corpus
 from .gold import LinksNER
 
+DEVICE = torch.accelerator.current_accelerator(check_available=True) or "cpu"  # la GPU (cuda, mps) se c'è
 BASE = "bert-base-cased"  # cased: le maiuscole aiutano a riconoscere i nomi propri
 TRAINED = str(MODELS / "ner")
 O, B, I = 0, 1, 2
@@ -57,13 +58,13 @@ def to_spans(offsets: list[tuple[int, int]], labels: list[int]) -> list[tuple[in
 class BertNER:
     def __init__(self):
         self.tokenizer = AutoTokenizer.from_pretrained(TRAINED)
-        self.model = AutoModelForTokenClassification.from_pretrained(TRAINED).eval()
+        self.model = AutoModelForTokenClassification.from_pretrained(TRAINED).to(DEVICE).eval()
 
     def find(self, passage) -> list[Mention]:
         batch = self.tokenizer(passage.text, truncation=True, return_offsets_mapping=True, return_tensors="pt")
         offsets = batch.pop("offset_mapping")[0].tolist()
         with torch.no_grad():
-            labels = self.model(**batch).logits[0].argmax(dim=-1).tolist()
+            labels = self.model(**batch.to(DEVICE)).logits[0].argmax(dim=-1).tolist()
         return [Mention(start=s, end=e, text=passage.text[s:e]) for s, e in to_spans(offsets, labels)]
 
 
@@ -73,7 +74,7 @@ def train(corpus: Corpus, n: int, epochs: int, batch_size: int = 16, lr: float =
     print(f"{len(data)} paragrafi di addestramento")
 
     tokenizer = AutoTokenizer.from_pretrained(BASE)
-    model = AutoModelForTokenClassification.from_pretrained(BASE, num_labels=3)
+    model = AutoModelForTokenClassification.from_pretrained(BASE, num_labels=3).to(DEVICE)
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
     model.train()
     for epoch in range(epochs):
@@ -84,7 +85,7 @@ def train(corpus: Corpus, n: int, epochs: int, batch_size: int = 16, lr: float =
                               return_tensors="pt")
             offsets = batch.pop("offset_mapping").tolist()
             labels = torch.tensor([to_labels(o, m) for o, m in zip(offsets, mentions)])
-            loss = model(**batch, labels=labels).loss
+            loss = model(**batch.to(DEVICE), labels=labels.to(DEVICE)).loss
             loss.backward()
             optimizer.step()
             optimizer.zero_grad()

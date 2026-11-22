@@ -15,6 +15,7 @@ from transformers import AutoTokenizer, BertConfig, BertModel
 from ...config import MODELS
 from ..corpus import Corpus
 
+DEVICE = torch.accelerator.current_accelerator(check_available=True) or "cpu"  # la GPU (cuda, mps) se c'è
 URL = "http://dl.fbaipublicfiles.com/BLINK/biencoder_wiki_large.bin"
 BERT = "bert-large-uncased"
 FOLDER = MODELS / "blink"
@@ -26,7 +27,7 @@ def load_encoder(weights: dict, prefix: str) -> BertModel:
     """Uno dei due BERT contenuti nel file dei pesi: le chiavi hanno gli stessi nomi di transformers."""
     model = BertModel(BertConfig.from_pretrained(BERT))
     model.load_state_dict({k.removeprefix(prefix): v for k, v in weights.items() if k.startswith(prefix)})
-    return model.eval()
+    return model.to(DEVICE).eval()
 
 
 class BlinkLinker:
@@ -48,7 +49,7 @@ class BlinkLinker:
         for i in range(0, len(token_lists), 16):
             ids = [self.tokenizer.convert_tokens_to_ids(["[CLS]", *tokens, "[SEP]"]) for tokens in token_lists[i:i + 16]]
             width = max(len(x) for x in ids)
-            ids = torch.tensor([x + [0] * (width - len(x)) for x in ids])
+            ids = torch.tensor([x + [0] * (width - len(x)) for x in ids], device=DEVICE)
             with torch.no_grad():
                 output = encoder(input_ids=ids, attention_mask=(ids != 0).long())
             vectors.append(output.last_hidden_state[:, 0])
@@ -59,13 +60,13 @@ class BlinkLinker:
         cache = FOLDER / "entities.pt"
         page_ids = sorted(corpus.pages)
         if cache.exists():
-            saved = torch.load(cache)
+            saved = torch.load(cache, map_location=DEVICE)
             if saved["page_ids"] == page_ids:
                 return page_ids, saved["vectors"]
         tokens = [(self.tokenizer.tokenize(corpus.names[i]) + [TITLE]
                    + self.tokenizer.tokenize(corpus.leads.get(i, "")))[:ENTITY_LEN - 2] for i in page_ids]
         vectors = self.encode(self.entity_encoder, tokens)
-        torch.save({"page_ids": page_ids, "vectors": vectors}, cache)
+        torch.save({"page_ids": page_ids, "vectors": vectors.cpu()}, cache)
         return page_ids, vectors
 
     def mention_tokens(self, text: str, mention) -> list[str]:
