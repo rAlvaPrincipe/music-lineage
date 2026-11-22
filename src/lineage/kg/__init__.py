@@ -1,1 +1,1 @@
-"""Knowledge graph e indici in Neo4j."""
+"""Knowledge graph and indexes in Neo4j."""

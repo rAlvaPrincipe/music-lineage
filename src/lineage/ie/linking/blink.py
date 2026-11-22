@@ -1,11 +1,11 @@
-"""BLINK (Wu et al., 2020) così com'è, senza addestramento.
+"""BLINK (Wu et al., 2020) as it is, without training.
 
-È un bi-encoder BERT-large addestrato da Facebook sui link di tutta Wikipedia: un encoder per la
-menzione nel suo contesto, uno per l'entità (titolo + descrizione). La pagina scelta è quella con
-il prodotto scalare più alto. Il codice originale usa librerie del 2019: qui carichiamo i suoi pesi
-in un BertModel di transformers.
+It is a BERT-large bi-encoder trained by Facebook on the links of the whole of Wikipedia: one encoder for
+the mention in its context, one for the entity (title + description). The chosen page is the one with
+the highest dot product. The original code uses 2019 libraries: here we load its weights
+into a transformers BertModel.
 
-La prima volta scarica i pesi (~2.5 GB) in data/models/blink/ e calcola i vettori delle entità.
+The first time it downloads the weights (~2.5 GB) to data/models/blink/ and computes the entity vectors.
 """
 import urllib.request
 
@@ -15,16 +15,16 @@ from transformers import AutoTokenizer, BertConfig, BertModel
 from ...config import MODELS
 from ..corpus import Corpus
 
-DEVICE = torch.accelerator.current_accelerator(check_available=True) or "cpu"  # la GPU (cuda, mps) se c'è
+DEVICE = torch.accelerator.current_accelerator(check_available=True) or "cpu"  # the GPU (cuda, mps) if there is one
 URL = "http://dl.fbaipublicfiles.com/BLINK/biencoder_wiki_large.bin"
 BERT = "bert-large-uncased"
 FOLDER = MODELS / "blink"
-START, END, TITLE = "[unused0]", "[unused1]", "[unused2]"  # i marcatori di BLINK
-MENTION_LEN, ENTITY_LEN = 32, 128  # lunghezze massime in token, come nella configurazione di BLINK
+START, END, TITLE = "[unused0]", "[unused1]", "[unused2]"  # the BLINK markers
+MENTION_LEN, ENTITY_LEN = 32, 128  # maximum lengths in tokens, as in the BLINK configuration
 
 
 def load_encoder(weights: dict, prefix: str) -> BertModel:
-    """Uno dei due BERT contenuti nel file dei pesi: le chiavi hanno gli stessi nomi di transformers."""
+    """One of the two BERTs in the weights file: the keys have the same names as in transformers."""
     model = BertModel(BertConfig.from_pretrained(BERT))
     model.load_state_dict({k.removeprefix(prefix): v for k, v in weights.items() if k.startswith(prefix)})
     return model.to(DEVICE).eval()
@@ -35,7 +35,7 @@ class BlinkLinker:
         path = FOLDER / "biencoder_wiki_large.bin"
         if not path.exists():
             FOLDER.mkdir(parents=True, exist_ok=True)
-            print("Scarico i pesi di BLINK (~2.5 GB)...")
+            print("Downloading the BLINK weights (~2.5 GB)...")
             urllib.request.urlretrieve(URL, path)
         weights = torch.load(path, map_location="cpu")
         self.tokenizer = AutoTokenizer.from_pretrained(BERT)
@@ -44,7 +44,7 @@ class BlinkLinker:
         self.page_ids, self.entity_vectors = self.encode_entities(corpus)
 
     def encode(self, encoder: BertModel, token_lists: list[list[str]]) -> torch.Tensor:
-        """Il vettore del token [CLS] di ogni sequenza."""
+        """The vector of the [CLS] token of every sequence."""
         vectors = []
         for i in range(0, len(token_lists), 16):
             ids = [self.tokenizer.convert_tokens_to_ids(["[CLS]", *tokens, "[SEP]"]) for tokens in token_lists[i:i + 16]]
@@ -56,7 +56,7 @@ class BlinkLinker:
         return torch.cat(vectors)
 
     def encode_entities(self, corpus: Corpus) -> tuple[list[int], torch.Tensor]:
-        """Vettori delle pagine: per migliaia di pagine servono minuti, quindi li salviamo su disco."""
+        """Page vectors: thousands of pages take minutes, so we save them to disk."""
         cache = FOLDER / "entities.pt"
         page_ids = sorted(corpus.pages)
         if cache.exists():
@@ -70,12 +70,12 @@ class BlinkLinker:
         return page_ids, vectors
 
     def mention_tokens(self, text: str, mention) -> list[str]:
-        """Contesto sinistro, [unused0] menzione [unused1], contesto destro: al massimo MENTION_LEN token."""
+        """Left context, [unused0] mention [unused1], right context: at most MENTION_LEN tokens."""
         left = self.tokenizer.tokenize(text[:mention.start])
         right = self.tokenizer.tokenize(text[mention.end:])
         middle = [START, *self.tokenizer.tokenize(mention.text), END]
-        room = MENTION_LEN - 2 - len(middle)  # posto per il contesto, tolti [CLS] e [SEP]
-        n_left = min(len(left), max(room // 2, room - len(right)))  # se a destra c'è poco, più spazio a sinistra
+        room = MENTION_LEN - 2 - len(middle)  # room for the context, without [CLS] and [SEP]
+        n_left = min(len(left), max(room // 2, room - len(right)))  # if there is little on the right, more room on the left
         return left[len(left) - n_left:] + middle + right[:room - n_left]
 
     def link(self, passage, mentions) -> list[int]:

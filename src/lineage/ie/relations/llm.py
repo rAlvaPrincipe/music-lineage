@@ -1,7 +1,7 @@
-"""Relazioni con un LLM, in due stili sullo stesso modello (cambia solo il formato):
-  plain   linee guida in linguaggio naturale, risposta in JSON vincolata da uno schema Pydantic
-  gollie  linee guida e schema come classe Python, risposta come codice (stile GoLLIE, Sainz et al. 2024)
-Il modello sceglie tra le entità date (id): non può inventarne di nuove.
+"""Relations with an LLM, in two styles on the same model (only the format changes):
+  plain   natural-language guidelines, JSON answer constrained by a Pydantic schema
+  gollie  guidelines and schema as a Python class, answer as code (GoLLIE style, Sainz et al. 2024)
+The model chooses among the given entities (ids): it cannot invent new ones.
 """
 import re
 
@@ -38,7 +38,7 @@ Relations: (influenced=1, influencer=2), (influenced=4, influencer=1). Not Pink 
 class Relation(BaseModel):
     influenced: int
     influencer: int
-    evidence: str  # la frase che lo dice
+    evidence: str  # the sentence that states it
 
 
 class Relations(BaseModel):
@@ -75,12 +75,12 @@ class LLMRE:
 
     def extract(self, passage, mentions) -> list[Triple]:
         entities = {m.page_id: self.corpus.names[m.page_id] for m in mentions}
-        entities[passage.page_id] = self.corpus.names[passage.page_id]  # il soggetto c'è sempre
+        entities[passage.page_id] = self.corpus.names[passage.page_id]  # the subject is always there
         if len(entities) < 2:
-            return []  # nessuna coppia possibile: nessuna chiamata
+            return []  # no pair is possible: no call
         try:
             found = self.ask_plain(passage, entities) if self.style == "plain" else self.ask_gollie(passage, entities)
-        except ValidationError:  # JSON non valido: capita con i modelli piccoli
+        except ValidationError:  # invalid JSON: it happens with small models
             return []
         return unique([Triple(head=h, tail=t, evidence=e) for h, t, e in found if h in entities and t in entities])
 
@@ -98,7 +98,7 @@ class LLMRE:
                     {"role": "user", "content": code}]
         answer = self.llm.text(messages)
         found = []
-        for call in answer.split("InfluencedBy(")[1:]:  # leggiamo il codice senza eseguirlo
+        for call in answer.split("InfluencedBy(")[1:]:  # we read the code without running it
             influenced = re.search(r"influenced\s*=\s*(\d+)", call)
             influencer = re.search(r"influencer\s*=\s*(\d+)", call)
             if influenced and influencer:

@@ -1,6 +1,6 @@
-"""Client LLM unico per qualunque endpoint compatibile con l'API OpenAI (OpenAI, Ollama, Groq, ...).
+"""One LLM client for any endpoint compatible with the OpenAI API (OpenAI, Azure AI Foundry, Ollama, Groq, ...).
 
-Tiene il conto dei token usati, per confrontare i modelli.
+It counts the tokens used, to compare the models.
 """
 import json
 import os
@@ -13,7 +13,7 @@ from .config import env
 
 
 def clean(content: str) -> str:
-    """Toglie i blocchi <think> dei modelli di ragionamento e i recinti ``` attorno all'output."""
+    """Removes the <think> blocks of reasoning models and the ``` fences around the output."""
     content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
     if content.startswith("```"):
         content = content.split("\n", 1)[1].rsplit("```", 1)[0]
@@ -21,18 +21,18 @@ def clean(content: str) -> str:
 
 
 class LLM:
-    """prefix="LLM" per i modelli da valutare, prefix="GT" per il modello che crea la ground truth."""
+    """prefix="LLM" for the models under evaluation, prefix="GT" for the model that creates the ground truth."""
 
     def __init__(self, model: str | None = None, prefix: str = "LLM"):
         self.model = model or env(f"{prefix}_MODEL")
         if not self.model:
-            raise SystemExit(f"Imposta {prefix}_MODEL nel file .env")
+            raise SystemExit(f"Set {prefix}_MODEL in the .env file")
         api_key = env(f"{prefix}_API_KEY") or os.getenv("OPENAI_API_KEY") or "not-needed"
         self.client = OpenAI(base_url=env(f"{prefix}_BASE_URL"), api_key=api_key)
         temperature = env(f"{prefix}_TEMPERATURE")
         self.temperature = float(temperature) if temperature is not None else None
         self.reasoning_effort = env(f"{prefix}_REASONING_EFFORT")
-        self.tokens = 0  # token usati finora, input + output
+        self.tokens = 0  # tokens used so far, input + output
 
     def _create(self, messages: list[dict], **kwargs) -> str:
         params = {"model": self.model, "messages": messages, **kwargs}
@@ -49,7 +49,7 @@ class LLM:
         return clean(self._create(messages))
 
     def structured(self, messages: list[dict], schema: type[BaseModel]) -> BaseModel:
-        """Risposta vincolata a uno schema Pydantic (JSON schema). Se il provider non lo supporta, JSON mode."""
+        """Answer constrained to a Pydantic schema (JSON schema). If the provider does not support it, JSON mode."""
         json_schema = schema.model_json_schema()
         try:
             content = self._create(messages, response_format={
@@ -61,5 +61,5 @@ class LLM:
 
 
 def tokens_used(model) -> int:
-    """Token usati finora da un modello di IE (0 per i modelli che non usano un LLM)."""
+    """Tokens used so far by an IE model (0 for the models that do not use an LLM)."""
     return model.llm.tokens if hasattr(model, "llm") else 0

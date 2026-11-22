@@ -1,4 +1,4 @@
-"""NER con un LLM: il modello elenca i nomi degli artisti, poi li cerchiamo nel testo per avere le posizioni."""
+"""NER with an LLM: the model lists the artist names, then we search them in the text to get their positions."""
 from pydantic import BaseModel, Field, ValidationError
 
 from ...llm import LLM
@@ -21,7 +21,7 @@ class LLMNER:
         messages = [{"role": "system", "content": PROMPT}, {"role": "user", "content": passage.text}]
         try:
             names = self.llm.structured(messages, Artists).names
-        except ValidationError:  # JSON non valido: capita con i modelli piccoli
+        except ValidationError:  # invalid JSON: it happens with small models
             return []
         spans = [(m.start(), m.end(), None) for name in set(names) if name.strip()
                  for m in find_all(name, passage.text)]

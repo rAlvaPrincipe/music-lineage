@@ -1,10 +1,10 @@
-"""GT della NER: le menzioni di artisti ricavate dai link di Wikipedia.
+"""NER GT: the artist mentions obtained from the Wikipedia links.
 
-Wikipedia linka di solito solo la prima menzione di un artista, quindi la GT contiene:
-  1. i link verso artisti;
-  2. le stesse ancore ripetute più avanti nella pagina;
-  3. il nome dell'artista di cui parla la pagina ("Radiohead", oppure "Yorke" nella pagina di Thom Yorke).
-Limite: un artista che nella pagina non è mai linkato non è nella GT.
+Wikipedia usually links only the first mention of an artist, so the GT contains:
+  1. the links to artists;
+  2. the same anchors repeated later in the page;
+  3. the name of the artist the page is about ("Radiohead", or "Yorke" in the page of Thom Yorke).
+Limit: an artist that is never linked in the page is not in the GT.
 
     python -m lineage.ie.ner.gold      -> data/ner/gold.jsonl
 """
@@ -22,20 +22,20 @@ GROUP = re.compile(r"\b(band|group|duo|trio|orchestra)\b", re.IGNORECASE)
 
 
 class LinksNER:
-    """Le menzioni ricavate dai link, già con il page_id. È la GT della NER e l'input "perfetto"
-    per valutare linking e relazioni senza gli errori della NER."""
+    """The mentions obtained from the links, already with their page_id. It is the NER GT and the "perfect" input
+    to evaluate linking and relations without the NER errors."""
 
     def __init__(self, corpus: Corpus):
-        self.aliases = defaultdict(dict)  # page_id -> {nome nel testo: page_id dell'artista}
+        self.aliases = defaultdict(dict)  # page_id -> {name in the text: page_id of the artist}
         for p in corpus.passages:
             for link in p.links:
                 if link.is_artist and link.target_id != p.page_id:
                     self.aliases[p.page_id].setdefault(link.anchor, link.target_id)
-        for page in corpus.pages.values():  # il soggetto della pagina
+        for page in corpus.pages.values():  # the subject of the page
             name = short_title(page.title)
             names = {name, name.removeprefix("The ")}
             if " " in name and not GROUP.search(page.shortdesc):
-                names.add(name.split()[-1])  # il cognome: "Yorke" per Thom Yorke
+                names.add(name.split()[-1])  # the surname: "Yorke" for Thom Yorke
             for n in names:
                 self.aliases[page.page_id][n] = page.page_id
 
@@ -46,17 +46,21 @@ class LinksNER:
         return non_overlapping(spans, passage.text)
 
 
+def build(corpus: Corpus, n: int) -> list[dict]:
+    """The GT of n test paragraphs: one row {passage_id, mentions} per paragraph."""
+    ner = LinksNER(corpus)
+    return [{"passage_id": p.passage_id, "mentions": [m.model_dump() for m in ner.find(p)]}
+            for p in corpus.sample("test", n)]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--n", type=int, default=300, help="numero di paragrafi di test")
+    parser.add_argument("--n", type=int, default=300, help="number of test paragraphs")
     args = parser.parse_args()
 
-    corpus = Corpus()
-    ner = LinksNER(corpus)
-    rows = [{"passage_id": p.passage_id, "mentions": [m.model_dump() for m in ner.find(p)]}
-            for p in corpus.sample("test", args.n)]
+    rows = build(Corpus(), args.n)
     jsonl.write(OUT / "gold.jsonl", rows)
-    print(f"{len(rows)} paragrafi -> {OUT / 'gold.jsonl'}")
+    print(f"{len(rows)} paragraphs -> {OUT / 'gold.jsonl'}")
 
 
 if __name__ == "__main__":

@@ -1,12 +1,12 @@
-"""NER con un encoder addestrato sui nostri dati: BERT etichetta ogni token del paragrafo.
+"""NER with an encoder trained on our data: BERT labels every token of the paragraph.
 
-Etichette BIO: B = inizio di un nome di artista, I = continuazione, O = fuori da un nome.
+BIO labels: B = beginning of an artist name, I = inside a name, O = outside a name.
     Thom  Yorke  formed  Radio  ##head
     B     I      O       B      I
-Esempi di addestramento: i paragrafi delle pagine di train, con le menzioni della GT (i link di Wikipedia),
-quindi senza annotare nulla a mano. Il confronto da fare è con GLiNER: addestrato contro zero-shot.
+Training examples: the paragraphs of the train pages, with the mentions of the GT (the Wikipedia links),
+so nothing is annotated by hand. The comparison to make is with GLiNER: trained vs zero-shot.
 
-    python -m lineage.ie.ner.bert      -> addestra e salva in data/models/ner/
+    python -m lineage.ie.ner.bert      -> trains and saves to data/models/ner/
 """
 import argparse
 import random
@@ -19,18 +19,18 @@ from ...schema import Mention
 from ..corpus import Corpus
 from .gold import LinksNER
 
-DEVICE = torch.accelerator.current_accelerator(check_available=True) or "cpu"  # la GPU (cuda, mps) se c'è
-BASE = "bert-base-cased"  # cased: le maiuscole aiutano a riconoscere i nomi propri
+DEVICE = torch.accelerator.current_accelerator(check_available=True) or "cpu"  # the GPU (cuda, mps) if there is one
+BASE = "bert-base-cased"  # cased: capital letters help to recognize proper names
 TRAINED = str(MODELS / "ner")
 O, B, I = 0, 1, 2
-IGNORE = -100  # etichetta dei token speciali ([CLS], [SEP], padding): la loss li salta
+IGNORE = -100  # label of the special tokens ([CLS], [SEP], padding): the loss skips them
 
 
 def to_labels(offsets: list[tuple[int, int]], mentions) -> list[int]:
-    """Da menzioni a etichette. offsets sono le posizioni (inizio, fine) di ogni token nel testo."""
+    """From mentions to labels. offsets are the positions (start, end) of every token in the text."""
     labels = []
     for start, end in offsets:
-        if start == end:  # i token speciali hanno posizione (0, 0)
+        if start == end:  # special tokens have position (0, 0)
             labels.append(IGNORE)
         elif any(m.start == start for m in mentions):
             labels.append(B)
@@ -42,7 +42,7 @@ def to_labels(offsets: list[tuple[int, int]], mentions) -> list[int]:
 
 
 def to_spans(offsets: list[tuple[int, int]], labels: list[int]) -> list[tuple[int, int]]:
-    """Da etichette a menzioni: un nome inizia con B (o con una I dopo una O) e continua con le I."""
+    """From labels to mentions: a name starts with B (or with an I after an O) and continues with the Is."""
     spans, previous = [], O
     for (start, end), label in zip(offsets, labels):
         if start == end:
@@ -71,7 +71,7 @@ class BertNER:
 def train(corpus: Corpus, n: int, epochs: int, batch_size: int = 16, lr: float = 3e-5) -> None:
     ner = LinksNER(corpus)
     data = [(p.text, ner.find(p)) for p in corpus.sample("train", n)]
-    print(f"{len(data)} paragrafi di addestramento")
+    print(f"{len(data)} training paragraphs")
 
     tokenizer = AutoTokenizer.from_pretrained(BASE)
     model = AutoModelForTokenClassification.from_pretrained(BASE, num_labels=3).to(DEVICE)
@@ -89,7 +89,7 @@ def train(corpus: Corpus, n: int, epochs: int, batch_size: int = 16, lr: float =
             loss.backward()
             optimizer.step()
             optimizer.zero_grad()
-        print(f"epoca {epoch + 1}: loss {loss.item():.3f}")
+        print(f"epoch {epoch + 1}: loss {loss.item():.3f}")
     model.save_pretrained(TRAINED)
     tokenizer.save_pretrained(TRAINED)
     print(f"-> {TRAINED}")
@@ -97,7 +97,7 @@ def train(corpus: Corpus, n: int, epochs: int, batch_size: int = 16, lr: float =
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--n", type=int, default=3000, help="numero di paragrafi di train")
+    parser.add_argument("--n", type=int, default=3000, help="number of train paragraphs")
     parser.add_argument("--epochs", type=int, default=2)
     args = parser.parse_args()
     train(Corpus(), args.n, args.epochs)

@@ -1,20 +1,32 @@
-"""IE su tutto il corpus: NER -> linking -> relazioni. Scrive data/extracted.jsonl, l'input del KG.
+"""IE on the whole corpus: NER -> linking -> relations. Writes data/extracted.jsonl, the input of the KG.
 
     python -m lineage.ie.pipeline --ner gliner --linking biencoder --relations classifier
     python -m lineage.ie.pipeline --ner links --relations classifier
 
-Con --ner links le entità sono quelle dei link di Wikipedia: hanno già la pagina, il linking non serve.
-Con un modello di NER, il linking collega solo alle pagine scaricate (il knowledge base): le menzioni di
-artisti senza pagina vengono scartate.
+With --ner links the entities are those of the Wikipedia links: they already have their page, linking is not needed.
+With an NER model, linking links only to the downloaded pages (the knowledge base): the mentions of
+artists without a page are dropped.
 """
 import argparse
-import json
 
 from tqdm import tqdm
 
+from .. import jsonl
 from ..config import EXTRACTED
 from . import linking, ner, relations
 from .corpus import Corpus
+
+
+def extract(passage, recognizer, linker, extractor) -> dict:
+    """NER -> linking -> relations on one paragraph: its row of extracted.jsonl."""
+    mentions = recognizer.find(passage)
+    if linker:  # the mentions without a page are dropped
+        page_ids = linker.link(passage, mentions)
+        mentions = [m.model_copy(update={"page_id": i}) for m, i in zip(mentions, page_ids) if i is not None]
+    triples = extractor.extract(passage, mentions)
+    return {"passage_id": passage.passage_id,
+            "artists": sorted({m.page_id for m in mentions}),  # the artists mentioned in the paragraph
+            "triples": [t.model_dump() for t in triples]}
 
 
 def main():
@@ -22,8 +34,8 @@ def main():
     parser.add_argument("--ner", default="links", choices=["links", *ner.MODELS])
     parser.add_argument("--linking", default="biencoder-zero-shot", choices=linking.MODELS)
     parser.add_argument("--relations", default="rules", choices=relations.MODELS)
-    parser.add_argument("--llm", help="modello LLM (default: LLM_MODEL in .env)")
-    parser.add_argument("--limit", type=int, help="solo i primi N paragrafi")
+    parser.add_argument("--llm", help="LLM model (default: LLM_MODEL in .env)")
+    parser.add_argument("--limit", type=int, help="only the first N paragraphs")
     args = parser.parse_args()
 
     corpus = Corpus()
@@ -31,17 +43,7 @@ def main():
     linker = None if args.ner == "links" else linking.load_model(args.linking, corpus, args.llm)
     extractor = relations.load_model(args.relations, corpus, args.llm)
 
-    with open(EXTRACTED, "w", encoding="utf-8") as f:
-        for passage in tqdm(corpus.passages[:args.limit]):
-            mentions = recognizer.find(passage)
-            if linker:  # le menzioni senza pagina vengono scartate
-                page_ids = linker.link(passage, mentions)
-                mentions = [m.model_copy(update={"page_id": i}) for m, i in zip(mentions, page_ids) if i is not None]
-            triples = extractor.extract(passage, mentions)
-            row = {"passage_id": passage.passage_id,
-                   "artists": sorted({m.page_id for m in mentions}),  # gli artisti citati nel paragrafo
-                   "triples": [t.model_dump() for t in triples]}
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    jsonl.write(EXTRACTED, (extract(p, recognizer, linker, extractor) for p in tqdm(corpus.passages[:args.limit])))
     print(f"-> {EXTRACTED}")
 
 

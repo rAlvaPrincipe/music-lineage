@@ -1,9 +1,9 @@
-"""Linking: collegare ogni menzione alla pagina Wikipedia dell'artista (page_id), oppure None.
+"""Linking: connect every mention to the Wikipedia page of its artist (page_id), or None.
 
-Ogni modello ha il metodo link(passage, mentions) -> list[page_id | None].
-Il knowledge base sono le pagine scaricate: titolo + primo paragrafo.
-GT: i link di Wikipedia, tolti dal testo (gold.py). Modelli: blink.py, biencoder.py, llm.py.
-dictionary.py non è un modello da confrontare: propone le pagine candidate all'LLM.
+Every model has the method link(passage, mentions) -> list[page_id | None].
+The knowledge base is the downloaded pages: title + first paragraph.
+GT: the Wikipedia links, removed from the text (gold.py). Models: blink.py, biencoder.py, llm.py.
+dictionary.py is not a model to compare: it proposes the candidate pages to the LLM.
 """
 
 MODELS = ["blink", "biencoder", "biencoder-zero-shot", "llm"]
@@ -16,7 +16,7 @@ def load_model(name: str, corpus, llm: str | None = None):
     if name == "biencoder":
         from .biencoder import TRAINED, BiEncoderLinker
         return BiEncoderLinker(corpus, TRAINED)
-    if name == "biencoder-zero-shot":  # lo stesso modello prima dell'addestramento
+    if name == "biencoder-zero-shot":  # the same model before training
         from .biencoder import BASE, BiEncoderLinker
         return BiEncoderLinker(corpus, BASE)
     if name == "llm":

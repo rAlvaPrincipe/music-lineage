@@ -1,1 +1,1 @@
-"""Music Lineage: dal brano in ascolto al lignaggio dell'artista."""
+"""Music Lineage: from the song you are listening to, to the lineage of its artist."""

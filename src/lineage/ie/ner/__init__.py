@@ -1,7 +1,7 @@
-"""NER: trovare nel testo le menzioni di artisti.
+"""NER: find the mentions of artists in the text.
 
-Ogni modello ha il metodo find(passage) -> list[Mention]. Il page_id resta None: lo riempie il linking.
-GT: i link di Wikipedia (gold.py). Modelli: rules.py, gliner.py, bert.py, llm.py.
+Every model has the method find(passage) -> list[Mention]. The page_id stays None: linking fills it.
+GT: the Wikipedia links (gold.py). Models: rules.py, gliner.py, bert.py, llm.py.
 """
 import re
 
@@ -11,7 +11,7 @@ MODELS = ["rules", "gliner", "bert", "llm"]
 
 
 def load_model(name: str, corpus, llm: str | None = None):
-    if name == "links":                      # la GT stessa, usata dalla pipeline
+    if name == "links":                      # the GT itself, used by the pipeline
         from .gold import LinksNER
         return LinksNER(corpus)
     if name == "rules":
@@ -29,12 +29,12 @@ def load_model(name: str, corpus, llm: str | None = None):
 
 
 def find_all(name: str, text: str):
-    """Le occorrenze di name nel testo come parola intera."""
+    """The occurrences of name in the text as a whole word."""
     return re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text)
 
 
 def non_overlapping(spans: list[tuple[int, int, int | None]], text: str) -> list[Mention]:
-    """(inizio, fine, page_id) -> menzioni senza sovrapposizioni: vince lo span più lungo."""
+    """(start, end, page_id) -> mentions without overlaps: the longest span wins."""
     kept = []
     for start, end, page_id in sorted(spans, key=lambda s: (s[0] - s[1], s[0])):
         if all(end <= s or start >= e for s, e, _ in kept):

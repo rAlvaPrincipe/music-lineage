@@ -1,5 +1,5 @@
-"""Information Extraction in tre fasi: NER (ner/), linking (linking/), relazioni (relations/).
+"""Information Extraction in three steps: NER (ner/), linking (linking/), relations (relations/).
 
-Ogni fase ha la stessa forma: gold.py costruisce la GT, un file per modello, evaluate.py li confronta.
-pipeline.py le esegue in sequenza su tutto il corpus; end2end.py fa tutto in un passo con un LLM.
+Every step has the same shape: gold.py builds the GT, one file per model, evaluate.py compares them.
+pipeline.py runs them in sequence on the whole corpus; end2end.py does everything in one step with an LLM.
 """

@@ -19,23 +19,28 @@ cp .env.example .env
 In `.env`, set `WIKI_USER_AGENT` with a contact (email or URL).
 Without a contact Wikipedia allows 10 requests per minute, with one 200.
 
+## Notebook
+
+`notebooks/L1.ipynb` goes through the steps below one call at a time and shows the input and output
+of every method on one example paragraph. It calls the same functions as the scripts and writes the same files,
+so training and evaluation can be run from there too. Kernel: the project's venv.
+
 ## 1. Ingestion
 
 ```bash
-# seeds from a file (one Wikipedia title per line)
-python -m lineage.ingestion.crawl --seeds data/seeds.txt
-
-# or seeds from a category
-python -m lineage.ingestion.crawl --category "Category:English rock music groups"
+python -m lineage.ingestion.crawl
 ```
 
-Options: `--depth` (max distance from the seeds, default 2), `--max-pages` (total pages in `data/`, default 3000).
+Options: `--categories` (default `data/categories.txt`), `--depth` (max distance from the seeds, default 2),
+`--max-pages` (total pages in `data/`, default 3000).
 
+The seeds are the artist pages of the Wikipedia categories listed in `data/categories.txt`, one per line
+(e.g. `Category:English rock music groups`; direct members only, not subcategories).
 The crawl is breadth-first: from the seed pages it follows links to other artists.
 A page counts as an artist if its short description says so (e.g. "English rock band").
 
 Pages already downloaded, also in previous runs, are not downloaded again: their links are read from `data/passages.jsonl` and the crawl goes on.
-So you can stop it with Ctrl+C and run the same command again, or run it later with new seeds: new pages are added to the same files.
+So you can stop it with Ctrl+C and run the same command again, or run it later with new categories: new pages are added to the same files.
 To start from scratch, delete `data/pages.jsonl` and `data/passages.jsonl`.
 
 ### Output
@@ -44,8 +49,11 @@ To start from scratch, delete `data/pages.jsonl` and `data/passages.jsonl`.
 
 ```json
 {"page_id": 38252, "title": "Radiohead", "url": "https://en.wikipedia.org/wiki/Radiohead",
- "shortdesc": "English rock band", "depth": 0}
+ "shortdesc": "English rock band", "depth": 0, "country": "United Kingdom",
+ "genres": ["Art rock", "Alternative rock", "Electronica", "Experimental rock", "Art pop"]}
 ```
+
+`country` and `genres` come from the infobox. The country is the last part of "Origin" (or of the birthplace, for musicians without it); England, Scotland, U.K. etc. all become United Kingdom.
 
 `data/passages.jsonl`, one line per paragraph, with its links to other pages:
 
@@ -143,8 +151,10 @@ With `--no-embeddings` it skips the paragraph embeddings (much faster; not neede
 The graph:
 
 ```
-(:Artist {page_id, name, shortdesc})
+(:Artist {page_id, name, shortdesc, country})
+(:Genre {name})                                       from the infobox, e.g. "Art rock"
 (:Chunk {id, title, section, text, embedding})        a paragraph
+(:Artist)-[:HAS_GENRE]->(:Genre)
 (:Chunk)-[:FROM]->(:Artist)                           the paragraph is on the artist's page
 (:Chunk)-[:MENTIONS]->(:Artist)                       the paragraph mentions the artist
 (:Artist)-[:INFLUENCED_BY {evidence, chunks}]->(:Artist)

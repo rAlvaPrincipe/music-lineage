@@ -1,4 +1,4 @@
-"""Lettura e scrittura JSONL: ogni fase legge e scrive file in data/."""
+"""Reading and writing JSONL: every step reads and writes files in data/."""
 from __future__ import annotations
 
 import json

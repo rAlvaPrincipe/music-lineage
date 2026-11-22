@@ -1,9 +1,9 @@
-"""Valuta un modello di linking sulla GT e stampa il confronto con tutti i modelli già valutati.
+"""Evaluates a linking model on the GT and prints the comparison with all the models evaluated so far.
 
     python -m lineage.ie.linking.evaluate --model biencoder-zero-shot    (blink, biencoder, llm)
 
-I modelli ricevono il paragrafo senza link e le menzioni della GT: devono trovare la pagina giusta.
-Metrica: accuracy, cioè la quota di menzioni collegate alla pagina giusta, su tutte e sulle ambigue.
+The models receive the paragraph without links and the GT mentions: they must find the right page.
+Metric: accuracy, i.e. the share of mentions linked to the right page, on all of them and on the ambiguous ones.
 """
 import argparse
 import time
@@ -21,7 +21,7 @@ from .gold import OUT
 def run(model, gold: list[dict], corpus: Corpus) -> list[dict]:
     rows = []
     for row in tqdm(gold):
-        passage = corpus.by_id[row["passage_id"]].model_copy(update={"links": []})  # i link sarebbero la risposta
+        passage = corpus.by_id[row["passage_id"]].model_copy(update={"links": []})  # the links would be the answer
         mentions = [Mention(start=m["start"], end=m["end"], text=m["text"]) for m in row["mentions"]]
         start, used = time.perf_counter(), tokens_used(model)
         predicted = model.link(passage, mentions)
@@ -32,7 +32,7 @@ def run(model, gold: list[dict], corpus: Corpus) -> list[dict]:
 
 def report(gold: list[dict]) -> None:
     true = {r["passage_id"]: r["mentions"] for r in gold}
-    print(f"\n{'modello':<24}{'accuracy':>10}{'ambigue':>10}{'s/paragrafo':>13}{'token/paragrafo':>17}")
+    print(f"\n{'model':<24}{'accuracy':>10}{'ambiguous':>10}{'s/paragraph':>13}{'tokens/paragraph':>17}")
     for path in sorted(OUT.glob("pred_*.jsonl")):
         pred = [r for r in jsonl.read(path) if r["passage_id"] in true]
         results = [(page_id == m["page_id"], m["ambiguous"])
@@ -43,14 +43,14 @@ def report(gold: list[dict]) -> None:
         seconds = sum(r["seconds"] for r in pred) / len(pred)
         tokens = sum(r["tokens"] for r in pred) / len(pred)
         print(f"{path.stem.removeprefix('pred_'):<24}{accuracy:10.2f}{accuracy_ambiguous:10.2f}{seconds:13.2f}{tokens:17.0f}")
-    print(f"menzioni ambigue: {sum(m['ambiguous'] for ms in true.values() for m in ms)} su "
+    print(f"ambiguous mentions: {sum(m['ambiguous'] for ms in true.values() for m in ms)} of "
           f"{sum(len(ms) for ms in true.values())}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", required=True, choices=MODELS)
-    parser.add_argument("--llm", help="modello LLM (default: LLM_MODEL in .env)")
+    parser.add_argument("--llm", help="LLM model (default: LLM_MODEL in .env)")
     args = parser.parse_args()
 
     corpus = Corpus()

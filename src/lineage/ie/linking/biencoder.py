@@ -1,12 +1,12 @@
-"""Bi-encoder piccolo (MiniLM) per il linking, addestrato sui link delle pagine di train.
+"""Small bi-encoder (MiniLM) for linking, trained on the links of the train pages.
 
-Stessa idea di BLINK, in piccolo e con un solo encoder sia per le menzioni sia per le pagine:
-  menzione nel suo contesto  -> vettore
-  titolo + primo paragrafo   -> vettore
-Addestramento con negativi "in-batch": in un batch di N coppie (menzione, pagina giusta) le altre
-N-1 pagine fanno da risposte sbagliate. La loss è una cross-entropy sulla matrice delle similarità.
+Same idea as BLINK, but small and with a single encoder for both mentions and pages:
+  mention in its context     -> vector
+  title + first paragraph    -> vector
+Training with "in-batch" negatives: in a batch of N pairs (mention, right page) the other
+N-1 pages act as wrong answers. The loss is a cross-entropy on the similarity matrix.
 
-    python -m lineage.ie.linking.biencoder      -> addestra e salva in data/models/biencoder/
+    python -m lineage.ie.linking.biencoder      -> trains and saves to data/models/biencoder/
 """
 import argparse
 import random
@@ -18,14 +18,14 @@ from transformers import AutoModel, AutoTokenizer
 from ...config import MODELS
 from ..corpus import Corpus
 
-DEVICE = torch.accelerator.current_accelerator(check_available=True) or "cpu"  # la GPU (cuda, mps) se c'è
+DEVICE = torch.accelerator.current_accelerator(check_available=True) or "cpu"  # the GPU (cuda, mps) if there is one
 BASE = "sentence-transformers/all-MiniLM-L6-v2"
 TRAINED = str(MODELS / "biencoder")
 
 
 def mention_text(text: str, start: int, end: int) -> str:
-    """Il nome, poi la menzione tra [ ] con poco contesto. Con troppo contesto il vettore descrive
-    il paragrafo invece dell'artista: in una pagina sui Radiohead ogni menzione finirebbe sui Radiohead."""
+    """The name, then the mention between [ ] with a little context. With too much context the vector describes
+    the paragraph instead of the artist: in a page about Radiohead every mention would end up on Radiohead."""
     name = text[start:end]
     return f"{name} | {text[max(0, start - 50):start]}[{name}]{text[end:end + 50]}"
 
@@ -35,7 +35,7 @@ def entity_text(corpus: Corpus, page_id: int) -> str:
 
 
 def embed(model, tokenizer, texts: list[str]) -> torch.Tensor:
-    """Media dei vettori dei token (mean pooling), normalizzata: il prodotto scalare diventa il coseno."""
+    """Mean of the token vectors (mean pooling), normalized: the dot product becomes the cosine."""
     batch = tokenizer(texts, padding=True, truncation=True, max_length=128, return_tensors="pt").to(DEVICE)
     tokens = model(**batch).last_hidden_state
     mask = batch["attention_mask"].unsqueeze(-1)
@@ -62,11 +62,11 @@ class BiEncoderLinker:
 
 
 def train(corpus: Corpus, epochs: int, batch_size: int = 32, lr: float = 2e-5) -> None:
-    # Coppie (menzione nel contesto, pagina giusta) da ogni link ad artista nelle pagine di train
+    # Pairs (mention in context, right page) from every link to an artist in the train pages
     pairs = [(mention_text(p.text, link.start, link.end), entity_text(corpus, link.target_id))
              for p in corpus.passages_in("train") for link in p.links
              if link.is_artist and link.target_id in corpus.pages]
-    print(f"{len(pairs)} coppie di addestramento")
+    print(f"{len(pairs)} training pairs")
 
     tokenizer = AutoTokenizer.from_pretrained(BASE)
     model = AutoModel.from_pretrained(BASE).to(DEVICE)
@@ -77,13 +77,13 @@ def train(corpus: Corpus, epochs: int, batch_size: int = 32, lr: float = 2e-5) -
         for i in range(0, len(pairs), batch_size):
             mentions, entities = zip(*pairs[i:i + batch_size])
             scores = embed(model, tokenizer, list(mentions)) @ embed(model, tokenizer, list(entities)).T
-            # la pagina giusta della menzione j è la j-esima: le risposte corrette sono sulla diagonale.
-            # x20 rende la softmax più netta (è l'inverso della "temperatura").
+            # the right page of mention j is the j-th one: the correct answers are on the diagonal.
+            # x20 makes the softmax sharper (it is the inverse of the "temperature").
             loss = F.cross_entropy(scores * 20, torch.arange(len(mentions), device=DEVICE))
             loss.backward()
             optimizer.step()
             optimizer.zero_grad()
-        print(f"epoca {epoch + 1}: loss {loss.item():.3f}")
+        print(f"epoch {epoch + 1}: loss {loss.item():.3f}")
     model.save_pretrained(TRAINED)
     tokenizer.save_pretrained(TRAINED)
     print(f"-> {TRAINED}")

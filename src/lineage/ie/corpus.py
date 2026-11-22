@@ -1,4 +1,4 @@
-"""Il corpus prodotto dall'ingestion: pagine, paragrafi, nomi degli artisti, split train/test."""
+"""The corpus produced by the ingestion: pages, paragraphs, artist names, train/test split."""
 import random
 import re
 
@@ -6,7 +6,7 @@ from .. import jsonl
 from ..config import PAGES, PASSAGES
 from ..schema import Page, Passage
 
-# Parole che segnalano una possibile relazione di influenza: servono solo a costruire il campione
+# Words that signal a possible influence relation: they are only used to build the sample
 TRIGGER = re.compile(r"\b(influen\w*|inspir\w*|cited|idol\w*|heroes|admir\w*|grew up listening)\b", re.IGNORECASE)
 
 
@@ -16,7 +16,7 @@ def short_title(title: str) -> str:
 
 
 def split_of(page_id: int) -> str:
-    """Una pagina è di test se page_id % 10 < 3 (circa il 30%). Lo split non cambia se il corpus cresce."""
+    """A page is a test page if page_id % 10 < 3 (about 30%). The split does not change when the corpus grows."""
     return "test" if page_id % 10 < 3 else "train"
 
 
@@ -26,9 +26,9 @@ class Corpus:
         self.passages = jsonl.load(PASSAGES, Passage)
         self.by_id = {p.passage_id: p for p in self.passages}
 
-        # Artisti noti: le pagine scaricate e le pagine linkate che sono artisti
-        self.names = {}    # page_id -> titolo
-        self.leads = {}    # page_id -> primo paragrafo (la descrizione dell'artista)
+        # Known artists: the downloaded pages and the linked pages that are artists
+        self.names = {}    # page_id -> title
+        self.leads = {}    # page_id -> first paragraph (the description of the artist)
         for p in self.passages:
             self.leads.setdefault(p.page_id, p.text)
             for link in p.links:
@@ -42,8 +42,8 @@ class Corpus:
         return [p for p in self.passages if split_of(p.page_id) == split]
 
     def sample(self, split: str, n: int, seed: int = 0) -> list[Passage]:
-        """n paragrafi che linkano almeno un artista. Metà contiene parole come "influenced" o "inspired":
-        a caso, le relazioni di influenza sarebbero troppo rare per valutare."""
+        """n paragraphs that link at least one artist. Half contain words like "influenced" or "inspired":
+        picked at random, influence relations would be too rare to evaluate."""
         pool = [p for p in self.passages_in(split) if any(link.is_artist for link in p.links)]
         with_trigger = [p for p in pool if TRIGGER.search(p.text)]
         without = [p for p in pool if not TRIGGER.search(p.text)]

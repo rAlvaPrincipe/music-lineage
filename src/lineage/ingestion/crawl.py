@@ -1,16 +1,16 @@
-"""Crawl in ampiezza (BFS) di Wikipedia: dai seed si seguono i link verso altri artisti.
+"""Breadth-first crawl (BFS) of Wikipedia: from the seeds it follows the links to other artists.
 
-    python -m lineage.ingestion.crawl --seeds data/seeds.txt
-    python -m lineage.ingestion.crawl --category "Category:English rock music groups"
-    opzioni: --depth 2 (distanza massima dai seed)  --max-pages 3000 (pagine totali in data/)
+    python -m lineage.ingestion.crawl
+    options: --categories data/categories.txt  --depth 2 (max distance from the seeds)  --max-pages 3000 (total pages in data/)
 
-Ogni esecuzione parte dai seed indicati. Le pagine già scaricate, anche in esecuzioni precedenti,
-non vengono riscaricate: i loro link si leggono da data/passages.jsonl e la visita prosegue.
-Quindi, dopo un'interruzione (Ctrl+C), basta rilanciare lo stesso comando.
+The seeds are the pages of the Wikipedia categories listed in data/categories.txt, one per line.
+Every run starts from the seeds. Pages already downloaded, also in previous runs,
+are not downloaded again: their links are read from data/passages.jsonl and the visit goes on.
+So, after an interruption (Ctrl+C), just run the same command again.
 
 Output:
-    data/pages.jsonl      una riga per artista, con nazione e generi dall'infobox
-    data/passages.jsonl   una riga per paragrafo, con i link risolti (page_id, is_artist)
+    data/pages.jsonl      one line per artist, with country and genres from the infobox
+    data/passages.jsonl   one line per paragraph, with the resolved links (page_id, is_artist)
 """
 import argparse
 import json
@@ -22,7 +22,7 @@ from ..schema import Page
 from . import wikipedia
 from .parse import infobox, passages
 
-# Regola sulla short description: "English rock band" è un artista, "1997 studio album by Radiohead" no.
+# Rule on the short description: "English rock band" is an artist, "1997 studio album by Radiohead" is not.
 ARTIST = re.compile(r"\b(band|musician|singer|songwriter|rapper|composer|guitarist|bassist|drummer|pianist|"
                     r"keyboardist|vocalist|saxophonist|trumpeter|violinist|conductor|DJ|record producer|"
                     r"orchestra|duo|trio|supergroup|musical group|girl group|boy band|vocal group|"
@@ -35,15 +35,15 @@ def is_artist(shortdesc: str) -> bool:
 
 
 def load_saved() -> dict[int, list[tuple[int, str]]]:
-    """Pagine già scaricate -> artisti che linkano, come (page_id, titolo)."""
+    """Pages already downloaded -> the artists they link, as (page_id, title)."""
     artist_links = {}
     if not PAGES.exists():
         return artist_links
     for line in open(PAGES, encoding="utf-8"):
         artist_links[json.loads(line)["page_id"]] = []
 
-    # Se un'esecuzione si è interrotta tra la scrittura dei paragrafi e quella della pagina,
-    # restano paragrafi senza pagina: li scartiamo (la pagina verrà riscaricata).
+    # If a run stopped between writing the paragraphs and writing the page,
+    # some paragraphs have no page: we drop them (the page will be downloaded again).
     lines = open(PASSAGES, encoding="utf-8").readlines()
     kept = []
     for line in lines:
@@ -53,27 +53,25 @@ def load_saved() -> dict[int, list[tuple[int, str]]]:
             artist_links[passage["page_id"]] += [(link["target_id"], link["target"])
                                                  for link in passage["links"] if link["is_artist"]]
     if len(kept) < len(lines):
-        tmp = PASSAGES.with_suffix(".tmp")  # file temporaneo + rename: un'interruzione qui non perde dati
+        tmp = PASSAGES.with_suffix(".tmp")  # temporary file + rename: an interruption here loses no data
         tmp.write_text("".join(kept), encoding="utf-8")
         tmp.replace(PASSAGES)
     return artist_links
 
 
-def read_seeds(seeds_file: str, category: str | None) -> list[tuple[int, str]]:
-    """I seed come (page_id, titolo), solo quelli che sono artisti."""
-    if category:
-        titles = wikipedia.category_members(category)
-    else:
-        titles = [line.strip() for line in open(seeds_file, encoding="utf-8")
+def read_seeds(categories_file: str) -> list[tuple[int, str]]:
+    """The seeds as (page_id, title): the pages of the categories in the file, only those that are artists."""
+    categories = [line.strip() for line in open(categories_file, encoding="utf-8")
                   if line.strip() and not line.startswith("#")]
+    titles = list(dict.fromkeys(t for c in categories for t in wikipedia.category_members(c)))  # without duplicates
     pages = wikipedia.resolve(titles).values()
     seeds = [(page["page_id"], page["title"]) for page in pages if is_artist(page["shortdesc"])]
-    print(f"Seed: {len(seeds)} artisti su {len(titles)} titoli")
+    print(f"Seeds: {len(seeds)} artists out of {len(titles)} pages in {len(categories)} categories")
     return seeds
 
 
 def resolve_links(items: list, known: dict) -> None:
-    """Completa i link con pagina canonica (dopo i redirect), page_id e is_artist."""
+    """Completes the links with the canonical page (after redirects), page_id and is_artist."""
     new_titles = list(dict.fromkeys(link.target for p in items for link in p.links if link.target not in known))
     known.update(wikipedia.resolve(new_titles))
     for p in items:
@@ -85,13 +83,13 @@ def resolve_links(items: list, known: dict) -> None:
 
 
 def resolve_genres(titles: list[str], known: dict) -> list[str]:
-    """I generi con il titolo canonico ("Hip hop music" -> "Hip-hop"): così ogni genere è un nodo solo."""
+    """The genres with their canonical title ("Hip hop music" -> "Hip-hop"): so every genre is a single node."""
     known.update(wikipedia.resolve([t for t in titles if t not in known]))
-    return list(dict.fromkeys(known[t]["title"] for t in titles if t in known))  # senza doppioni
+    return list(dict.fromkeys(known[t]["title"] for t in titles if t in known))  # without duplicates
 
 
 def save(page: dict, items: list, distance: int, country: str, genres: list[str]) -> None:
-    """Prima i paragrafi, poi la pagina: una pagina presente in pages.jsonl è completa."""
+    """First the paragraphs, then the page: a page in pages.jsonl is complete."""
     with open(PASSAGES, "a", encoding="utf-8") as f:
         f.writelines(p.model_dump_json() + "\n" for p in items)
     shortdesc = (page["properties"] or {}).get("wikibase-shortdesc", "")
@@ -102,12 +100,12 @@ def save(page: dict, items: list, distance: int, country: str, genres: list[str]
 
 
 def crawl(seeds: list[tuple[int, str]], depth: int, max_pages: int) -> None:
-    artist_links = load_saved()  # le pagine scaricate finora: page_id -> artisti linkati
-    print(f"Pagine già scaricate: {len(artist_links)}")
-    known = {}                   # titolo linkato -> pagina canonica (evita richieste ripetute)
+    artist_links = load_saved()  # the pages downloaded so far: page_id -> linked artists
+    print(f"Pages already downloaded: {len(artist_links)}")
+    known = {}                   # linked title -> canonical page (avoids repeated requests)
 
-    queue = deque()              # coda della BFS: (page_id, titolo, distanza dai seed)
-    queued = set()               # page_id già messi in coda in questa esecuzione
+    queue = deque()              # BFS queue: (page_id, title, distance from the seeds)
+    queued = set()               # page_ids already queued in this run
     for page_id, title in seeds:
         if page_id not in queued:
             queued.add(page_id)
@@ -116,7 +114,7 @@ def crawl(seeds: list[tuple[int, str]], depth: int, max_pages: int) -> None:
     while queue and len(artist_links) < max_pages:
         page_id, title, distance = queue.popleft()
 
-        if page_id not in artist_links:  # pagina nuova: la scarichiamo
+        if page_id not in artist_links:  # new page: download it
             page = wikipedia.download(page_id)
             if page is None:
                 continue
@@ -126,28 +124,27 @@ def crawl(seeds: list[tuple[int, str]], depth: int, max_pages: int) -> None:
             save(page, items, distance, country, resolve_genres(genres, known))
             artist_links[page_id] = [(link.target_id, link.target)
                                      for p in items for link in p.links if link.is_artist]
-            print(f"{len(artist_links)}/{max_pages}  {title}  (distanza {distance}, in coda {len(queue)})")
+            print(f"{len(artist_links)}/{max_pages}  {title}  (distance {distance}, queued {len(queue)})")
 
-        # Nuova o già scaricata, la pagina si espande allo stesso modo
+        # New or already downloaded, the page is expanded in the same way
         if distance < depth:
             for target_id, target_title in artist_links[page_id]:
                 if target_id not in queued:
                     queued.add(target_id)
                     queue.append((target_id, target_title, distance + 1))
 
-    print(f"Fine: {len(artist_links)} pagine in {PAGES}")
+    print(f"Done: {len(artist_links)} pages in {PAGES}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--seeds", default="data/seeds.txt", help="file con un titolo per riga")
-    parser.add_argument("--category", help='al posto di --seeds, es. "Category:English rock music groups"')
+    parser.add_argument("--categories", default="data/categories.txt", help="file with one category per line")
     parser.add_argument("--depth", type=int, default=2)
     parser.add_argument("--max-pages", type=int, default=3000)
     args = parser.parse_args()
 
     PAGES.parent.mkdir(parents=True, exist_ok=True)
-    crawl(read_seeds(args.seeds, args.category), args.depth, args.max_pages)
+    crawl(read_seeds(args.categories), args.depth, args.max_pages)
 
 
 if __name__ == "__main__":

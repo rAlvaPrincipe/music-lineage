@@ -1,4 +1,4 @@
-"""Relazioni a regole: pattern sull'albero a dipendenze di spaCy (DependencyMatcher).
+"""Rule-based relations: patterns on the spaCy dependency tree (DependencyMatcher).
 
     passive             "X was influenced by Y", "a band inspired by Y"
     active              "Y influenced X"
@@ -7,7 +7,7 @@
     influences_include  "Their influences include Y"
     influence_from      "X drew inspiration from Y", "influences such as Y"
 
-Precisione alta, recall bassa: è la baseline. Richiede: python -m spacy download en_core_web_sm
+High precision, low recall: it is the baseline. Requires: python -m spacy download en_core_web_sm
 """
 import spacy
 from spacy.matcher import DependencyMatcher
@@ -52,7 +52,7 @@ PATTERNS = {
         {"LEFT_ID": "prep", "REL_OP": ">", "RIGHT_ID": "influencer", "RIGHT_ATTRS": {"DEP": "pobj"}},
     ],
 }
-# Il matcher restituisce i token nell'ordine del pattern: questi sono i loro nomi
+# The matcher returns the tokens in the order of the pattern: these are their names
 ROLE_ORDER = {name: [step["RIGHT_ID"] for step in pattern] for name, pattern in PATTERNS.items()}
 
 SUBJECT_WORDS = {"he", "she", "they", "him", "her", "them", "his", "their", "its", "it", "i", "we", "my", "our"}
@@ -66,11 +66,11 @@ def children(tok, dep: str) -> list:
 
 
 def subject_of(verb) -> list:
-    """Il soggetto di un verbo. Se non ce l'ha, è quello del verbo da cui dipende:
-    in "X formed in 1990 and influenced Y" il soggetto di "influenced" è quello di "formed"."""
+    """The subject of a verb. If it has none, it is the subject of the verb it depends on:
+    in "X formed in 1990 and influenced Y" the subject of "influenced" is the subject of "formed"."""
     subject = children(verb, "nsubj") + children(verb, "nsubjpass")
     if subject and subject[0].lower_ in RELATIVE and verb.dep_ == "relcl":
-        return [verb.head]  # "Radiohead, who influenced Y": "who" sta per la parola da cui dipende la frase
+        return [verb.head]  # "Radiohead, who influenced Y": "who" stands for the word the clause depends on
     if subject:
         return subject
     if verb.dep_ in ("conj", "xcomp", "advcl", "ccomp"):
@@ -79,8 +79,8 @@ def subject_of(verb) -> list:
 
 
 def arguments(rule: str, t: dict) -> tuple[list, list | None]:
-    """I token dell'influenzato e dell'influencer, dai token trovati dal pattern (t).
-    Lista vuota = il soggetto della pagina; None = non trovato."""
+    """The tokens of the influenced and of the influencer, from the tokens found by the pattern (t).
+    Empty list = the subject of the page; None = not found."""
     if rule == "passive":
         verb = t["verb"]
         influenced = children(verb, "nsubjpass")
@@ -108,13 +108,13 @@ def arguments(rule: str, t: dict) -> tuple[list, list | None]:
 
 
 def resolve(tok, tok2ent: dict[int, int], subject: int) -> list[int]:
-    """Gli artisti a cui si riferisce un token."""
-    if tok.i in tok2ent:  # una menzione
+    """The artists a token refers to."""
+    if tok.i in tok2ent:  # a mention
         return [tok2ent[tok.i]]
     for c in tok.children:  # "the band R.E.M."
         if c.dep_ in ("appos", "compound") and c.i in tok2ent:
             return [tok2ent[c.i]]
-    if tok.lower_ in SUBJECT_WORDS:  # "they", "his": il soggetto della pagina
+    if tok.lower_ in SUBJECT_WORDS:  # "they", "his": the subject of the page
         return [subject]
     for c in children(tok, "poss"):  # "their albums", "Pink Floyd's music"
         if found := resolve(c, tok2ent, subject):
@@ -126,12 +126,12 @@ def resolve(tok, tok2ent: dict[int, int], subject: int) -> list[int]:
                 return found
     named = any(c.dep_ in ("appos", "compound") and c.pos_ == "PROPN" for c in tok.children)
     if tok.lemma_.lower() in SUBJECT_NOUNS and any(c.lower_ in ("the", "this") for c in tok.children) and not named:
-        return [subject]  # "the band", "this group": il soggetto della pagina
+        return [subject]  # "the band", "this group": the subject of the page
     return []
 
 
 def entities(toks: list, tok2ent: dict[int, int], subject: int) -> list[int]:
-    """Gli artisti di una lista di token, comprese le coordinate ("X and Y"). Lista vuota = il soggetto."""
+    """The artists of a list of tokens, including coordinated ones ("X and Y"). Empty list = the subject."""
     if not toks:
         return [subject]
     return [e for t in toks for c in (t, *t.conjuncts) for e in resolve(c, tok2ent, subject)]
@@ -146,9 +146,9 @@ class RulesRE:
 
     def extract(self, passage, mentions) -> list[Triple]:
         if not any(m.page_id != passage.page_id for m in mentions):
-            return []  # c'è solo il soggetto della pagina: nessuna coppia possibile
+            return []  # there is only the subject of the page: no pair is possible
         doc = self.nlp(passage.text)
-        tok2ent = {}  # indice del token -> page_id dell'artista menzionato
+        tok2ent = {}  # token index -> page_id of the mentioned artist
         for m in mentions:
             for tok in doc.char_span(m.start, m.end, alignment_mode="expand") or []:
                 tok2ent[tok.i] = m.page_id
@@ -156,7 +156,7 @@ class RulesRE:
         for match_id, token_ids in self.matcher(doc):
             rule = self.nlp.vocab.strings[match_id]
             influenced, influencer = arguments(rule, {role: doc[i] for role, i in zip(ROLE_ORDER[rule], token_ids)})
-            if influencer is None:  # l'influencer non è nella frase: meglio nessuna relazione che una sbagliata
+            if influencer is None:  # the influencer is not in the sentence: better no relation than a wrong one
                 continue
             sentence = doc[token_ids[0]].sent.text
             for head in entities(influenced, tok2ent, passage.page_id):

@@ -1,4 +1,4 @@
-"""Percorsi dei dati e configurazione letta da .env."""
+"""Data paths and configuration read from .env."""
 import os
 from pathlib import Path
 
@@ -7,10 +7,10 @@ from dotenv import load_dotenv
 load_dotenv()
 
 DATA = Path(os.getenv("LINEAGE_DATA", "data"))
-PAGES = DATA / "pages.jsonl"          # una riga per artista
-PASSAGES = DATA / "passages.jsonl"    # una riga per paragrafo
-EXTRACTED = DATA / "extracted.jsonl"  # output della pipeline di IE, input del KG
-MODELS = DATA / "models"              # modelli addestrati o scaricati
+PAGES = DATA / "pages.jsonl"          # one line per artist
+PASSAGES = DATA / "passages.jsonl"    # one line per paragraph
+EXTRACTED = DATA / "extracted.jsonl"  # output of the IE pipeline, input of the KG
+MODELS = DATA / "models"              # trained or downloaded models
 
 WIKI_API = "https://en.wikipedia.org/w/api.php"
 WIKI_USER_AGENT = os.getenv("WIKI_USER_AGENT", "music-lineage/0.1 (course project)")
@@ -23,5 +23,5 @@ EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
 
 
 def env(name: str, default: str | None = None) -> str | None:
-    """Variabile d'ambiente; le stringhe vuote valgono come assenti."""
+    """Environment variable; empty strings count as missing."""
     return os.getenv(name) or default

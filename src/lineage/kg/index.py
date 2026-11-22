@@ -1,19 +1,19 @@
-"""Carica in Neo4j il corpus e l'output dell'IE, e crea gli indici per il RAG.
+"""Loads the corpus and the IE output into Neo4j, and creates the indexes for RAG.
 
     docker compose up -d
-    python -m lineage.kg.index                    (dopo python -m lineage.ie.pipeline)
-    python -m lineage.kg.index --no-embeddings    (senza embedding: molto più veloce)
+    python -m lineage.kg.index                    (after python -m lineage.ie.pipeline)
+    python -m lineage.kg.index --no-embeddings    (without embeddings: much faster)
 
-Ogni volta il grafo viene cancellato e ricostruito dai file in data/: Neo4j è una copia dei file.
+Every time the graph is deleted and rebuilt from the files in data/: Neo4j is a copy of the files.
 
-    (:Artist {page_id, name, shortdesc, country})      shortdesc e country solo per le pagine scaricate
-    (:Genre {name})                                    dall'infobox, es. "Art rock"
-    (:Chunk {id, title, section, text, embedding})     un paragrafo di Wikipedia
+    (:Artist {page_id, name, shortdesc, country})      shortdesc and country only for the downloaded pages
+    (:Genre {name})                                    from the infobox, e.g. "Art rock"
+    (:Chunk {id, title, section, text, embedding})     a Wikipedia paragraph
     (:Artist)-[:HAS_GENRE]->(:Genre)
-    (:Chunk)-[:FROM]->(:Artist)                        il paragrafo è nella pagina dell'artista
-    (:Chunk)-[:MENTIONS]->(:Artist)                    il paragrafo nomina l'artista
+    (:Chunk)-[:FROM]->(:Artist)                        the paragraph is in the artist's page
+    (:Chunk)-[:MENTIONS]->(:Artist)                    the paragraph mentions the artist
     (:Artist)-[:INFLUENCED_BY {evidence, chunks}]->(:Artist)
-                                                       evidence[i] è una frase del paragrafo chunks[i]
+                                                       evidence[i] is a sentence of paragraph chunks[i]
 """
 import argparse
 
@@ -22,30 +22,30 @@ from ..config import EMBED_MODEL, EXTRACTED
 from ..ie.corpus import Corpus
 from .db import run, write
 
-# A blocchi di 10000 nodi: cancellare tutto in una sola transazione può esaurire la memoria
+# In blocks of 10000 nodes: deleting everything in a single transaction can run out of memory
 CLEAR = "MATCH (n) CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 10000 ROWS"
 
 SCHEMA = [
-    # Vincoli di unicità: fanno anche da indice per trovare un nodo dal suo id
+    # Uniqueness constraints: they also act as an index to find a node by its id
     "CREATE CONSTRAINT artist_id IF NOT EXISTS FOR (a:Artist) REQUIRE a.page_id IS UNIQUE",
     "CREATE CONSTRAINT chunk_id IF NOT EXISTS FOR (c:Chunk) REQUIRE c.id IS UNIQUE",
     "CREATE CONSTRAINT genre_name IF NOT EXISTS FOR (g:Genre) REQUIRE g.name IS UNIQUE",
-    # Full-text (Lucene, BM25): ricerca per parole nei paragrafi e nei nomi
+    # Full-text (Lucene, BM25): keyword search in the paragraphs and in the names
     "CREATE FULLTEXT INDEX chunk_text IF NOT EXISTS FOR (c:Chunk) ON EACH [c.title, c.section, c.text]",
     "CREATE FULLTEXT INDEX artist_name IF NOT EXISTS FOR (a:Artist) ON EACH [a.name]",
-    # Vettoriale (similarità coseno) sugli embedding dei paragrafi
+    # Vector (cosine similarity) on the paragraph embeddings
     "CREATE VECTOR INDEX chunk_embedding IF NOT EXISTS FOR (c:Chunk) ON c.embedding",
 ]
 
 ARTISTS = """UNWIND $rows AS r
 CREATE (:Artist {page_id: r.page_id, name: r.name})"""
 
-# Delle pagine scaricate sappiamo di più: short description e dati dell'infobox
+# We know more about the downloaded pages: short description and infobox data
 PAGES = """UNWIND $rows AS r
 MATCH (a:Artist {page_id: r.page_id})
 SET a.shortdesc = r.shortdesc, a.country = r.country"""
 
-# Lo stesso genere è di molti artisti: MERGE crea il nodo la prima volta, poi lo ritrova
+# The same genre belongs to many artists: MERGE creates the node the first time, then finds it
 GENRES = """UNWIND $rows AS r
 MATCH (a:Artist {page_id: r.page_id})
 MERGE (g:Genre {name: r.genre})
@@ -59,7 +59,7 @@ MENTIONS = """UNWIND $rows AS r
 MATCH (c:Chunk {id: r.chunk}), (a:Artist {page_id: r.artist})
 CREATE (c)-[:MENTIONS]->(a)"""
 
-# Più triple sulla stessa coppia diventano un solo arco: MERGE lo crea la prima volta, poi aggiunge le prove
+# Several triples on the same pair become a single edge: MERGE creates it the first time, then adds the evidence
 INFLUENCES = """UNWIND $rows AS r
 MATCH (influenced:Artist {page_id: r.head}), (influencer:Artist {page_id: r.tail})
 MERGE (influenced)-[e:INFLUENCED_BY]->(influencer)
@@ -75,14 +75,8 @@ UNION ALL
 MATCH ()-[e]->() RETURN type(e) AS what, count(*) AS n"""
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--no-embeddings", action="store_true", help="senza embedding (molto più veloce)")
-    args = parser.parse_args()
-
-    corpus = Corpus()
-    extracted = list(jsonl.read(EXTRACTED))  # per ogni paragrafo: gli artisti citati e le triple
-
+def build(corpus: Corpus, extracted: list[dict], embeddings: bool = True) -> None:
+    """Deletes the graph and rebuilds it: indexes, nodes, edges and (if requested) embeddings."""
     run(CLEAR)
     for query in SCHEMA:
         run(query)
@@ -94,14 +88,23 @@ def main() -> None:
     write(MENTIONS, [{"chunk": row["passage_id"], "artist": i} for row in extracted for i in row["artists"]])
     write(INFLUENCES, [{**t, "chunk": row["passage_id"]} for row in extracted for t in row["triples"]])
 
-    if not args.no_embeddings:
-        from sentence_transformers import SentenceTransformer  # serve solo qui: con --no-embeddings non va installato
+    if embeddings:
+        from sentence_transformers import SentenceTransformer  # only needed here: with --no-embeddings it need not be installed
         model = SentenceTransformer(EMBED_MODEL)
-        # Titolo e sezione fanno da intestazione: "Their albums..." da solo non dice di chi si parla
+        # Title and section act as a header: "Their albums..." alone does not say who it is about
         texts = [f"{p.title} — {p.section}\n{p.text}" for p in corpus.passages]
         vectors = model.encode(texts, show_progress_bar=True)
         write(EMBEDDINGS, [{"id": p.passage_id, "embedding": v} for p, v in zip(corpus.passages, vectors)])
 
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--no-embeddings", action="store_true", help="without embeddings (much faster)")
+    args = parser.parse_args()
+
+    corpus = Corpus()
+    extracted = list(jsonl.read(EXTRACTED))  # for every paragraph: the artists mentioned and the triples
+    build(corpus, extracted, embeddings=not args.no_embeddings)
     for row in run(COUNTS):
         print(f"{row['what']}: {row['n']}")
 

@@ -1,11 +1,11 @@
-"""GT delle relazioni: un LLM forte (GT_MODEL in .env) con le stesse linee guida dei modelli valutati.
-Le entità sono quelle della GT della NER (link di Wikipedia).
+"""Relations GT: a strong LLM (GT_MODEL in .env) with the same guidelines as the evaluated models.
+The entities are those of the NER GT (Wikipedia links).
 
-    python -m lineage.ie.relations.gold test     -> data/relations/gold.jsonl  (paragrafi di test)
-    python -m lineage.ie.relations.gold train    -> data/relations/train.jsonl (per addestrare classifier.py)
-    python -m lineage.ie.relations.gold audit    -> data/relations/audit.csv   (50 paragrafi da verificare a mano)
+    python -m lineage.ie.relations.gold test     -> data/relations/gold.jsonl  (test paragraphs)
+    python -m lineage.ie.relations.gold train    -> data/relations/train.jsonl (to train classifier.py)
+    python -m lineage.ie.relations.gold audit    -> data/relations/audit.csv   (50 paragraphs to check by hand)
 
-Si può interrompere e rilanciare: i paragrafi già annotati vengono saltati.
+It can be stopped and run again: the paragraphs already annotated are skipped.
 """
 import argparse
 import csv
@@ -28,16 +28,16 @@ def annotate(corpus: Corpus, split: str) -> None:
     path = FILES[split]
     done = {r["passage_id"] for r in jsonl.read(path)} if path.exists() else set()
     ner, gt = LinksNER(corpus), LLMRE(corpus, prefix="GT")
-    for passage in tqdm(corpus.sample(split, SIZES[split]), desc=f"GT con {gt.llm.model}"):
+    for passage in tqdm(corpus.sample(split, SIZES[split]), desc=f"GT with {gt.llm.model}"):
         if passage.passage_id not in done:
             triples = gt.extract(passage, ner.find(passage))
             jsonl.append(path, {"passage_id": passage.passage_id, "triples": [t.model_dump() for t in triples]})
-    print(f"-> {path} ({gt.llm.tokens} token)")
+    print(f"-> {path} ({gt.llm.tokens} tokens)")
 
 
 def audit(corpus: Corpus) -> None:
-    """Un campione della GT da controllare a mano: per ogni tripla, ok = y/n.
-    Le righe con influenced vuoto sono paragrafi senza relazioni: annota quelle mancanti."""
+    """A sample of the GT to check by hand: for every triple, ok = y/n.
+    The rows with an empty influenced are paragraphs without relations: add the missing ones."""
     rows = list(jsonl.read(FILES["test"]))
     with open(OUT / "audit.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)

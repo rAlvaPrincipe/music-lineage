@@ -1,8 +1,8 @@
-"""Relazioni: dalle menzioni collegate alle triple INFLUENCED_BY.
+"""Relations: from the linked mentions to the INFLUENCED_BY triples.
 
-Ogni modello ha il metodo extract(passage, mentions) -> list[Triple]; le menzioni hanno già il page_id.
-GT: un LLM forte (gold.py). Modelli: rules.py, classifier.py, llm.py.
-Si valuta qui anche ../end2end.py, che fa NER, linking e relazioni in un passo.
+Every model has the method extract(passage, mentions) -> list[Triple]; the mentions already have their page_id.
+GT: a strong LLM (gold.py). Models: rules.py, classifier.py, llm.py.
+../end2end.py is evaluated here too: it does NER, linking and relations in one step.
 """
 from ...schema import Triple
 
@@ -25,7 +25,7 @@ def load_model(name: str, corpus, llm: str | None = None):
 
 
 def unique(triples: list[Triple]) -> list[Triple]:
-    """Senza doppioni (stessa coppia) e senza cappi (un artista che influenza sé stesso)."""
+    """Without duplicates (same pair) and without loops (an artist that influences itself)."""
     result = {}
     for t in triples:
         if t.head != t.tail:

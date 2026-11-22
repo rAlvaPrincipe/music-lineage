@@ -1,4 +1,4 @@
-"""Metriche condivise: P/R/F1 su insiemi, intervalli bootstrap, percentili."""
+"""Shared metrics: P/R/F1 on sets, bootstrap intervals, percentiles."""
 from __future__ import annotations
 
 import random
@@ -6,7 +6,7 @@ from collections.abc import Hashable, Sequence
 
 
 def counts(pred: set[Hashable], gold: set[Hashable]) -> tuple[int, int, int]:
-    """(tp, fp, fn) per un singolo item (es. un paragrafo)."""
+    """(tp, fp, fn) for a single item (e.g. a paragraph)."""
     tp = len(pred & gold)
     return tp, len(pred) - tp, len(gold) - tp
 
@@ -25,7 +25,7 @@ def micro(items: Sequence[tuple[int, int, int]]) -> dict:
 
 
 def bootstrap_f1(items: Sequence[tuple[int, int, int]], n: int = 1000, seed: int = 0) -> tuple[float, float]:
-    """IC 95% del micro-F1, ricampionando gli item (paragrafi) con reinserimento."""
+    """95% CI of the micro-F1, resampling the items (paragraphs) with replacement."""
     if not items:
         return 0.0, 0.0
     rng = random.Random(seed)

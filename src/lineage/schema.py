@@ -1,13 +1,13 @@
-"""I dati che passano tra le fasi."""
+"""The data passed between the steps."""
 from pydantic import BaseModel, Field
 
 
 class Link(BaseModel):
-    start: int                     # posizione nel testo del paragrafo
+    start: int                     # position in the paragraph text
     end: int
     anchor: str
-    target: str                    # titolo della pagina linkata (canonico, dopo i redirect)
-    target_id: int | None = None   # page_id della pagina linkata
+    target: str                    # title of the linked page (canonical, after redirects)
+    target_id: int | None = None   # page_id of the linked page
     is_artist: bool = False
 
 
@@ -16,23 +16,23 @@ class Page(BaseModel):
     title: str
     url: str
     shortdesc: str = ""
-    depth: int = 0                 # distanza dai seed nel crawl
-    country: str = ""              # dall'infobox, es. "United Kingdom"
-    genres: list[str] = Field(default_factory=list)  # dall'infobox: titoli delle pagine dei generi
+    depth: int = 0                 # distance from the seeds in the crawl
+    country: str = ""              # from the infobox, e.g. "United Kingdom"
+    genres: list[str] = Field(default_factory=list)  # from the infobox: titles of the genre pages
 
 
 class Passage(BaseModel):
-    """Un paragrafo di prosa: l'unità su cui lavorano IE e RAG."""
+    """A prose paragraph: the unit IE and RAG work on."""
     passage_id: str                # "<page_id>:<n>"
-    page_id: int                   # l'artista di cui parla la pagina
+    page_id: int                   # the artist the page is about
     title: str
-    section: str                   # es. "History > Formation"
+    section: str                   # e.g. "History > Formation"
     text: str
     links: list[Link] = Field(default_factory=list)
 
 
 class Mention(BaseModel):
-    """Un artista citato nel testo. page_id lo riempie il linking (None = non ancora collegato)."""
+    """An artist mentioned in the text. Linking fills page_id (None = not linked yet)."""
     start: int
     end: int
     text: str
@@ -41,7 +41,7 @@ class Mention(BaseModel):
 
 class Triple(BaseModel):
     """head INFLUENCED_BY tail."""
-    head: int                      # page_id dell'artista influenzato
-    tail: int                      # page_id dell'artista che influenza
+    head: int                      # page_id of the influenced artist
+    tail: int                      # page_id of the influencing artist
     relation: str = "influenced_by"
-    evidence: str = ""             # la frase che lo dice
+    evidence: str = ""             # the sentence that states it

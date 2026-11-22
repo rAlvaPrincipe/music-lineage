@@ -1,9 +1,9 @@
-"""Valuta un modello NER sulla GT e stampa il confronto con tutti i modelli già valutati.
+"""Evaluates an NER model on the GT and prints the comparison with all the models evaluated so far.
 
-    python -m lineage.ie.ner.evaluate --model rules       (oppure gliner, llm)
-    python -m lineage.ie.ner.evaluate --model llm --llm <nome-modello>
+    python -m lineage.ie.ner.evaluate --model rules       (or gliner, bert, llm)
+    python -m lineage.ie.ner.evaluate --model llm --llm <model-name>
 
-Una menzione è corretta se inizia e finisce esattamente come nella GT.
+A mention is correct if it starts and ends exactly as in the GT.
 """
 import argparse
 import time
@@ -34,7 +34,7 @@ def run(model, gold: list[dict], corpus: Corpus) -> list[dict]:
 
 def report(gold: list[dict]) -> None:
     true = {r["passage_id"]: spans(r["mentions"]) for r in gold}
-    print(f"\n{'modello':<24}{'P':>6}{'R':>6}{'F1':>6}{'s/paragrafo':>13}{'token/paragrafo':>17}")
+    print(f"\n{'model':<24}{'P':>6}{'R':>6}{'F1':>6}{'s/paragraph':>13}{'tokens/paragraph':>17}")
     for path in sorted(OUT.glob("pred_*.jsonl")):
         pred = [r for r in jsonl.read(path) if r["passage_id"] in true]
         m = micro([counts(spans(r["mentions"]), true[r["passage_id"]]) for r in pred])
@@ -46,7 +46,7 @@ def report(gold: list[dict]) -> None:
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", required=True, choices=MODELS)
-    parser.add_argument("--llm", help="modello LLM (default: LLM_MODEL in .env)")
+    parser.add_argument("--llm", help="LLM model (default: LLM_MODEL in .env)")
     args = parser.parse_args()
 
     corpus = Corpus()

@@ -1,12 +1,12 @@
-"""Valuta un modello di relazioni sulla GT dell'LLM forte e stampa il confronto con quelli già valutati.
+"""Evaluates a relations model on the GT of the strong LLM and prints the comparison with the models evaluated so far.
 
     python -m lineage.ie.relations.evaluate --model rules      (classifier, llm, gollie, end2end)
-    python -m lineage.ie.relations.evaluate --model llm --llm <nome-modello>
+    python -m lineage.ie.relations.evaluate --model llm --llm <model-name>
 
-I modelli ricevono le menzioni della GT della NER, tranne end2end che trova le entità da sé.
-Una tripla è corretta se influenzato e influencer coincidono con la GT, direzione compresa.
-"F1 senza dir." ignora la direzione: la differenza dice quanti errori sono solo di verso.
-L'intervallo di confidenza (bootstrap) dice quanto ci si può fidare delle differenze tra modelli.
+The models receive the mentions of the NER GT, except end2end, which finds the entities by itself.
+A triple is correct if influenced and influencer match the GT, direction included.
+"F1 undirected" ignores the direction: the difference tells how many errors are only about the direction.
+The confidence interval (bootstrap) tells how far the differences between models can be trusted.
 """
 import argparse
 import time
@@ -41,8 +41,8 @@ def pairs(triples: list[dict]) -> set[tuple[int, int]]:
 
 def report(gold: list[dict]) -> None:
     true = {r["passage_id"]: pairs(r["triples"]) for r in gold}
-    print(f"\n{'modello':<24}{'P':>6}{'R':>6}{'F1':>6}{'IC 95%':>13}{'F1 senza dir.':>15}"
-          f"{'s/paragrafo':>13}{'token/paragrafo':>17}")
+    print(f"\n{'model':<24}{'P':>6}{'R':>6}{'F1':>6}{'95% CI':>13}{'F1 undirected':>15}"
+          f"{'s/paragraph':>13}{'tokens/paragraph':>17}")
     for path in sorted(OUT.glob("pred_*.jsonl")):
         pred = [r for r in jsonl.read(path) if r["passage_id"] in true]
         items = [counts(pairs(r["triples"]), true[r["passage_id"]]) for r in pred]
@@ -58,7 +58,7 @@ def report(gold: list[dict]) -> None:
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", required=True, choices=MODELS)
-    parser.add_argument("--llm", help="modello LLM (default: LLM_MODEL in .env)")
+    parser.add_argument("--llm", help="LLM model (default: LLM_MODEL in .env)")
     args = parser.parse_args()
 
     corpus = Corpus()

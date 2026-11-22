@@ -1,12 +1,12 @@
-"""NER con un encoder zero-shot (GLiNER): le etichette sono descrizioni in linguaggio naturale,
-quindi non serve addestrarlo sul nostro tipo di entità."""
+"""NER with a zero-shot encoder (GLiNER): the labels are natural-language descriptions,
+so it does not need to be trained on our entity type."""
 from gliner import GLiNER
 
 from ...schema import Mention
 
 MODEL = "urchade/gliner_medium-v2.1"
-LABELS = ["band", "musician", "singer"]  # si possono cambiare senza riaddestrare
-THRESHOLD = 0.4                          # punteggio minimo per tenere un'entità
+LABELS = ["band", "musician", "singer"]  # they can be changed without retraining
+THRESHOLD = 0.4                          # minimum score to keep an entity
 
 
 class GlinerNER:

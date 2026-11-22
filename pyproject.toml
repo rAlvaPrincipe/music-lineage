@@ -1,7 +1,7 @@
 [project]
 name = "lineage"
 version = "0.1.0"
-description = "Music Lineage: KG + RAG + agenti sul lignaggio musicale (corso AI 2026/27)"
+description = "Music Lineage: KG + RAG + agents on musical lineage (AI course 2026/27)"
 requires-python = ">=3.11"
 dependencies = [
     "requests>=2.31",
@@ -15,10 +15,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ie = ["spacy>=3.7", "torch>=2.2", "transformers>=4.51.3", "gliner>=0.2.20", "sentencepiece", "protobuf",
+ie = ["spacy>=3.7", "torch>=2.7", "transformers>=4.51.3", "gliner>=0.2.20", "sentencepiece", "protobuf",
       "langchain-openai>=0.3", "langchain-experimental>=0.3"]
 index = ["sentence-transformers>=3.0"]
-all = ["lineage[ie,index]"]
+notebook = ["ipykernel>=6.29"]
+all = ["lineage[ie,index,notebook]"]
 
 [build-system]
 requires = ["hatchling"]

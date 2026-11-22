@@ -1,0 +1,3 @@
+# One Wikipedia (en) category per line: its artist pages are the seeds of the crawl.
+# Direct members only, no subcategories. Lines starting with # are comments.
+Category:English rock music groups

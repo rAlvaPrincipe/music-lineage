@@ -1,5 +1,5 @@
-"""Linking con un LLM: per ogni menzione il dizionario propone fino a 5 pagine candidate, l'LLM sceglie.
-Se il dizionario non ha candidati la menzione resta senza pagina: la recall dell'LLM dipende da lì."""
+"""Linking with an LLM: for every mention the dictionary proposes up to 5 candidate pages, the LLM chooses.
+If the dictionary has no candidates the mention stays without a page: the recall of the LLM depends on it."""
 from pydantic import BaseModel, Field, ValidationError
 
 from ...llm import LLM
@@ -33,6 +33,6 @@ class LLMLinker:
                     {"role": "user", "content": f"Text: {context}\n\nCandidate pages:\n{options}"}]
         try:
             choice = self.llm.structured(messages, Choice).page_id
-        except ValidationError:  # JSON non valido: capita con i modelli piccoli
+        except ValidationError:  # invalid JSON: it happens with small models
             return None
         return choice if choice in candidates else None
