@@ -8,13 +8,20 @@ With an NER model, linking links only to the downloaded pages (the knowledge bas
 artists without a page are dropped.
 """
 import argparse
+import re
 
+from openai import BadRequestError
 from tqdm import tqdm
 
 from .. import jsonl
 from ..config import EXTRACTED
 from . import linking, ner, relations
 from .corpus import Corpus
+
+# The words that signal an influence. The paragraphs with one of them hold 97-99% of the relations of the GT
+# and are about 1 in 5 of those with two artists: with an LLM, 5 times fewer calls.
+CUE = re.compile(r"influenc|inspir|cited|idol|admir|hero|indebted|reminiscent|tribute|homage|in the style of"
+                 r"|sound(ed|s)? like", re.IGNORECASE)
 
 
 def extract(passage, recognizer, linker, extractor) -> dict:
@@ -23,7 +30,13 @@ def extract(passage, recognizer, linker, extractor) -> dict:
     if linker:  # the mentions without a page are dropped
         page_ids = linker.link(passage, mentions)
         mentions = [m.model_copy(update={"page_id": i}) for m, i in zip(mentions, page_ids) if i is not None]
-    triples = extractor.extract(passage, mentions)
+    triples = []
+    if CUE.search(passage.text):  # without a cue word there is (almost) never an influence: no call to the extractor
+        try:
+            triples = extractor.extract(passage, mentions)
+        except BadRequestError as e:  # Azure's content filter blocks some paragraphs: skip them, do not stop
+            if e.code != "content_filter":
+                raise
     return {"passage_id": passage.passage_id,
             "artists": sorted({m.page_id for m in mentions}),  # the artists mentioned in the paragraph
             "triples": [t.model_dump() for t in triples]}
@@ -33,7 +46,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ner", default="links", choices=["links", *ner.MODELS])
     parser.add_argument("--linking", default="biencoder-zero-shot", choices=linking.MODELS)
-    parser.add_argument("--relations", default="rules", choices=relations.MODELS)
+    parser.add_argument("--relations", default="classifier", choices=relations.MODELS)
     parser.add_argument("--llm", help="LLM model (default: LLM_MODEL in .env)")
     parser.add_argument("--limit", type=int, help="only the first N paragraphs")
     args = parser.parse_args()

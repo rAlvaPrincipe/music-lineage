@@ -23,7 +23,7 @@ class End2End:
         self.corpus = corpus
         self.llm = LLM(model)  # configuration from .env and token count
         chat = ChatOpenAI(model=self.llm.model, base_url=str(self.llm.client.base_url),
-                          api_key=self.llm.client.api_key, temperature=0)
+                          api_key=self.llm.client.api_key, temperature=self.llm.temperature)  # from .env
         self.transformer = LLMGraphTransformer(llm=chat, allowed_nodes=["Artist"],
                                                allowed_relationships=[("Artist", "INFLUENCED_BY", "Artist")])
         self.dictionary = Dictionary(corpus, kb=corpus.artists)

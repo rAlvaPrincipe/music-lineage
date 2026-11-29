@@ -35,7 +35,7 @@ def build(corpus: Corpus, n: int) -> list[dict]:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--n", type=int, default=300, help="number of test paragraphs")
+    parser.add_argument("--n", type=int, default=500, help="number of test paragraphs")
     args = parser.parse_args()
 
     rows = build(Corpus(), args.n)

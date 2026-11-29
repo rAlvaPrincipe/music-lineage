@@ -8,6 +8,7 @@ A mention is correct if it starts and ends exactly as in the GT.
 import argparse
 import time
 
+from openai import BadRequestError
 from tqdm import tqdm
 
 from ... import jsonl
@@ -26,7 +27,12 @@ def run(model, gold: list[dict], corpus: Corpus) -> list[dict]:
     rows = []
     for row in tqdm(gold):
         start, used = time.perf_counter(), tokens_used(model)
-        mentions = model.find(corpus.by_id[row["passage_id"]])
+        try:
+            mentions = model.find(corpus.by_id[row["passage_id"]])
+        except BadRequestError as e:  # Azure's content filter blocks some paragraphs: no answer, it counts as an error
+            if e.code != "content_filter":
+                raise
+            mentions = []
         rows.append({"passage_id": row["passage_id"], "mentions": [m.model_dump() for m in mentions],
                      "seconds": time.perf_counter() - start, "tokens": tokens_used(model) - used})
     return rows

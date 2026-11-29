@@ -21,32 +21,32 @@ NOUNS = ["influence", "inspiration"]
 ROLES = ["influence", "inspiration", "idol", "hero"]
 
 PATTERNS = {
-    "passive": [
+    "passive": [ # "X was influenced by Y", "a band inspired by Y"
         {"RIGHT_ID": "verb", "RIGHT_ATTRS": {"LEMMA": {"IN": VERBS}}},
         {"LEFT_ID": "verb", "REL_OP": ">", "RIGHT_ID": "agent", "RIGHT_ATTRS": {"DEP": "agent"}},
         {"LEFT_ID": "agent", "REL_OP": ">", "RIGHT_ID": "influencer", "RIGHT_ATTRS": {"DEP": "pobj"}},
     ],
-    "active": [
+    "active": [ # "Y influenced X"
         {"RIGHT_ID": "verb", "RIGHT_ATTRS": {"LEMMA": {"IN": VERBS}, "POS": "VERB"}},
         {"LEFT_ID": "verb", "REL_OP": ">", "RIGHT_ID": "influenced", "RIGHT_ATTRS": {"DEP": "dobj"}},
     ],
-    "cite_as": [
+    "cite_as": [ # "X cited Y as an influence"
         {"RIGHT_ID": "verb", "RIGHT_ATTRS": {"LEMMA": {"IN": CITE}}},
         {"LEFT_ID": "verb", "REL_OP": ">", "RIGHT_ID": "influencer", "RIGHT_ATTRS": {"DEP": {"IN": ["dobj", "nsubjpass"]}}},
         {"LEFT_ID": "verb", "REL_OP": ">", "RIGHT_ID": "as", "RIGHT_ATTRS": {"LOWER": "as"}},
         {"LEFT_ID": "as", "REL_OP": ">", "RIGHT_ID": "noun", "RIGHT_ATTRS": {"LEMMA": {"IN": ROLES}}},
     ],
-    "influence_on": [
+    "influence_on": [ # "Y's influence on X", "Y was an influence on X"
         {"RIGHT_ID": "noun", "RIGHT_ATTRS": {"LEMMA": {"IN": NOUNS}, "POS": "NOUN"}},
         {"LEFT_ID": "noun", "REL_OP": ">", "RIGHT_ID": "on", "RIGHT_ATTRS": {"LOWER": {"IN": ["on", "upon"]}}},
         {"LEFT_ID": "on", "REL_OP": ">", "RIGHT_ID": "influenced", "RIGHT_ATTRS": {"DEP": "pobj"}},
     ],
-    "influences_include": [
+    "influences_include": [ # "Their influences include Y"
         {"RIGHT_ID": "noun", "RIGHT_ATTRS": {"LEMMA": {"IN": NOUNS}, "DEP": "nsubj"}},
         {"LEFT_ID": "noun", "REL_OP": "<", "RIGHT_ID": "verb", "RIGHT_ATTRS": {"LEMMA": {"IN": ["include", "be", "comprise"]}}},
         {"LEFT_ID": "verb", "REL_OP": ">", "RIGHT_ID": "influencer", "RIGHT_ATTRS": {"DEP": {"IN": ["dobj", "attr"]}}},
     ],
-    "influence_from": [
+    "influence_from": [ # "X drew inspiration from Y", "influences such as Y"
         {"RIGHT_ID": "noun", "RIGHT_ATTRS": {"LEMMA": {"IN": NOUNS}, "POS": "NOUN"}},
         {"LEFT_ID": "noun", "REL_OP": ">", "RIGHT_ID": "prep", "RIGHT_ATTRS": {"LOWER": {"IN": ["from", "including", "like", "as"]}}},
         {"LEFT_ID": "prep", "REL_OP": ">", "RIGHT_ID": "influencer", "RIGHT_ATTRS": {"DEP": "pobj"}},

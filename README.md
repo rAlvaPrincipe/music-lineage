@@ -92,18 +92,18 @@ Add `--llm <model>` to try another LLM without changing `.env`.
 
 ```bash
 # NER: the gold names are the Wikipedia links
-python -m lineage.ie.ner.gold                              # test set from 300 test paragraphs
+python -m lineage.ie.ner.gold                              # test set from 500 test paragraphs
 python -m lineage.ie.ner.bert                              # train BERT on 3000 train paragraphs
 python -m lineage.ie.ner.evaluate --model rules            # also: gliner, bert, llm
 
 # Linking: the gold pages are the link targets, hidden from the methods
-python -m lineage.ie.linking.gold                          # test set from 300 test paragraphs
+python -m lineage.ie.linking.gold                          # test set from 500 test paragraphs
 python -m lineage.ie.linking.biencoder                     # train the small bi-encoder on the train links
 python -m lineage.ie.linking.evaluate --model blink        # also: biencoder, biencoder-zero-shot, llm
 
 # Relations: the gold relations come from the strong LLM (GT_* in .env)
-python -m lineage.ie.relations.gold test                   # test set: 300 test paragraphs
-python -m lineage.ie.relations.gold train                  # training set: 1000 train paragraphs
+python -m lineage.ie.relations.gold test                   # test set: 500 test paragraphs
+python -m lineage.ie.relations.gold train                  # training set: 2000 train paragraphs
 python -m lineage.ie.relations.gold audit                  # 50 paragraphs to check by hand
 python -m lineage.ie.relations.classifier                  # train the classifier on the training set
 python -m lineage.ie.relations.evaluate --model rules      # also: classifier, llm, gollie, end2end

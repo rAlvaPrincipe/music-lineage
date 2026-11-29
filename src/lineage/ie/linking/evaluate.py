@@ -8,6 +8,7 @@ Metric: accuracy, i.e. the share of mentions linked to the right page, on all of
 import argparse
 import time
 
+from openai import BadRequestError
 from tqdm import tqdm
 
 from ... import jsonl
@@ -24,7 +25,12 @@ def run(model, gold: list[dict], corpus: Corpus) -> list[dict]:
         passage = corpus.by_id[row["passage_id"]].model_copy(update={"links": []})  # the links would be the answer
         mentions = [Mention(start=m["start"], end=m["end"], text=m["text"]) for m in row["mentions"]]
         start, used = time.perf_counter(), tokens_used(model)
-        predicted = model.link(passage, mentions)
+        try:
+            predicted = model.link(passage, mentions)
+        except BadRequestError as e:  # Azure's content filter blocks some paragraphs: no answer, it counts as an error
+            if e.code != "content_filter":
+                raise
+            predicted = [None] * len(mentions)
         rows.append({"passage_id": row["passage_id"], "predicted": predicted,
                      "seconds": time.perf_counter() - start, "tokens": tokens_used(model) - used})
     return rows

@@ -11,6 +11,7 @@ The confidence interval (bootstrap) tells how far the differences between models
 import argparse
 import time
 
+from openai import BadRequestError
 from tqdm import tqdm
 
 from ... import jsonl
@@ -29,7 +30,12 @@ def run(model, gold: list[dict], corpus: Corpus) -> list[dict]:
         passage = corpus.by_id[row["passage_id"]]
         mentions = ner.find(passage)
         start, used = time.perf_counter(), tokens_used(model)
-        triples = model.extract(passage, mentions)
+        try:
+            triples = model.extract(passage, mentions)
+        except BadRequestError as e:  # Azure's content filter blocks some paragraphs: no answer, it counts as an error
+            if e.code != "content_filter":
+                raise
+            triples = []
         rows.append({"passage_id": row["passage_id"], "triples": [t.model_dump() for t in triples],
                      "seconds": time.perf_counter() - start, "tokens": tokens_used(model) - used})
     return rows

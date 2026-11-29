@@ -78,14 +78,14 @@ class ClassifierRE:
         self.tokenizer = AutoTokenizer.from_pretrained(path)
         self.model = AutoModelForSequenceClassification.from_pretrained(path).to(DEVICE).eval()
 
-    def extract(self, passage, mentions) -> list[Triple]:
+    def extract(self, passage, mentions, batch_size: int = 32) -> list[Triple]:
         candidates = pairs(self.corpus, passage, mentions)
-        if not candidates:
-            return []
-        batch = self.tokenizer([p.text for p in candidates], padding=True, truncation=True, max_length=256,
-                               return_tensors="pt").to(DEVICE)
-        with torch.no_grad():
-            labels = self.model(**batch).logits.argmax(dim=1).tolist()
+        labels = []
+        for i in range(0, len(candidates), batch_size):  # in batches: a list of artists can give hundreds of pairs
+            batch = self.tokenizer([p.text for p in candidates[i:i + batch_size]], padding=True, truncation=True,
+                                   max_length=256, return_tensors="pt").to(DEVICE)
+            with torch.no_grad():
+                labels += self.model(**batch).logits.argmax(dim=1).tolist()
         triples = []
         for p, label in zip(candidates, labels):
             if label == 1:

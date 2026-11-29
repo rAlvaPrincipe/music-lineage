@@ -11,6 +11,7 @@ import argparse
 import csv
 import random
 
+from openai import BadRequestError
 from tqdm import tqdm
 
 from ... import jsonl
@@ -21,7 +22,7 @@ from .llm import LLMRE
 
 OUT = DATA / "relations"
 FILES = {"test": OUT / "gold.jsonl", "train": OUT / "train.jsonl"}
-SIZES = {"test": 300, "train": 1000}
+SIZES = {"test": 500, "train": 2000}
 
 
 def annotate(corpus: Corpus, split: str) -> None:
@@ -30,7 +31,13 @@ def annotate(corpus: Corpus, split: str) -> None:
     ner, gt = LinksNER(corpus), LLMRE(corpus, prefix="GT")
     for passage in tqdm(corpus.sample(split, SIZES[split]), desc=f"GT with {gt.llm.model}"):
         if passage.passage_id not in done:
-            triples = gt.extract(passage, ner.find(passage))
+            try:
+                triples = gt.extract(passage, ner.find(passage))
+            except BadRequestError as e:  # Azure's content filter blocks some paragraphs (e.g. nudity): skip them
+                if e.code != "content_filter":
+                    raise
+                print(f"skipped {passage.passage_id}: blocked by the content filter")
+                continue
             jsonl.append(path, {"passage_id": passage.passage_id, "triples": [t.model_dump() for t in triples]})
     print(f"-> {path} ({gt.llm.tokens} tokens)")
 
