@@ -17,9 +17,10 @@ dependencies = [
 [project.optional-dependencies]
 ie = ["spacy>=3.7", "torch>=2.7", "transformers>=4.51.3", "gliner>=0.2.20", "sentencepiece", "protobuf",
       "langchain-openai>=0.3", "langchain-experimental>=0.3"]
-index = ["sentence-transformers>=3.0"]
+index = ["sentence-transformers>=5.0"]
+rag = ["lineage[ie,index]", "rouge-score", "bert-score", "matplotlib"]
 notebook = ["ipykernel>=6.29"]
-all = ["lineage[ie,index,notebook]"]
+all = ["lineage[ie,index,rag,notebook]"]
 
 [build-system]
 requires = ["hatchling"]

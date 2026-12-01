@@ -1,10 +1,11 @@
 # Music Lineage
 
-A graph of influences between music artists, built from Wikipedia, in three steps:
+A graph of influences between music artists, built from Wikipedia, and questions answered on it:
 
 1. **Ingestion**: download artist pages and split them into paragraphs.
 2. **Information extraction (IE)**: find "X was influenced by Y" in the paragraphs.
 3. **Graph**: load artists, paragraphs and influences into Neo4j.
+4. **RAG**: answer questions with the paragraphs and the graph, comparing several retrievers.
 
 ## Setup
 
@@ -21,9 +22,10 @@ Without a contact Wikipedia allows 10 requests per minute, with one 200.
 
 ## Notebook
 
-`notebooks/L1.ipynb` goes through the steps below one call at a time and shows the input and output
-of every method on one example paragraph. It calls the same functions as the scripts and writes the same files,
-so training and evaluation can be run from there too. Kernel: the project's venv.
+`notebooks/L1.ipynb` (steps 1-3) and `notebooks/L2.ipynb` (step 4) go through the steps below one call at a time
+and show the input and output of every method on one example paragraph or question. They call the same functions
+as the scripts and write the same files, so training and evaluation can be run from there too.
+Kernel: the project's venv.
 
 ## 1. Ingestion
 
@@ -78,11 +80,12 @@ The LLM methods use `LLM_*` in `.env`; the ground truth of the relations uses a 
 
 ```bash
 # NER and linking from the Wikipedia links, relations with spaCy rules: no LLM, no training
-python -m lineage.ie.pipeline
+python -m lineage.ie.pipeline --relations rules
 ```
 
-Defaults are `--ner links --linking biencoder-zero-shot --relations rules`.
+Defaults are `--ner links --linking biencoder-zero-shot --relations classifier` (the classifier must be trained first).
 With `--ner links` the linking is skipped: the links already point to a page.
+Relations are extracted only from the paragraphs with a word like "influenced" or "inspired" (`pipeline.CUE`).
 
 ### Comparing methods
 
@@ -146,7 +149,9 @@ python -m lineage.kg.index          # rebuild the graph from data/
 ```
 
 Each run deletes the graph and rebuilds it from the corpus and `data/extracted.jsonl`.
-With `--no-embeddings` it skips the paragraph embeddings (much faster; not needed until the RAG part).
+With `--no-embeddings` it skips the paragraph embeddings (much faster; not needed until the RAG part);
+`--only-embeddings` adds them later to the graph already built (about 30 minutes on a Mac GPU).
+The embedding model is `EMBED_MODEL` in `.env` (default `Qwen/Qwen3-Embedding-0.6B`).
 
 The graph:
 
@@ -161,3 +166,37 @@ The graph:
 ```
 
 Indexes: full-text (BM25) on paragraphs and artist names, vector (cosine) on paragraph embeddings.
+
+## 4. RAG
+
+```bash
+python -m lineage.rag.gold                                        # 200 questions -> data/rag/questions.jsonl
+python -m lineage.rag.evaluate retrieve --retriever bm25          # also: dense, dense-hyde, dense-filter, hybrid,
+                                                                  #   hybrid-rerank, graph, text2cypher, dense-graph,
+                                                                  #   graph+dense
+python -m lineage.rag.evaluate answer --retriever bm25            # LLM answer + LLM judge; --retriever none: LLM alone
+python -m lineage.rag.evaluate report                             # the tables of the evaluations already run
+```
+
+The questions are of five types, 40 each: single-hop ("Who influenced X?"), inverse ("Which artists did X
+influence?"), multi-hop ("Which artist was influenced by Z and in turn influenced X?"), aggregation ("Which artists
+from the United Kingdom influenced X?") and text (facts that are not in the graph, written by the strong LLM from a
+paragraph). The first four come from the relations GT, not from the graph, so the graph is not evaluated on itself.
+
+| Retriever | |
+|---|---|
+| `bm25` | the words of the question, full-text index of Neo4j |
+| `dense` | the meaning of the question, vector index of Neo4j |
+| `dense-hyde` | dense, searching with a hypothetical answer written by the LLM |
+| `dense-filter` | dense, only among the paragraphs that mention the artists of the question |
+| `hybrid` | bm25 + dense, Reciprocal Rank Fusion |
+| `hybrid-rerank` | hybrid, reordered by a cross-encoder |
+| `graph` | the artists of the question and their `INFLUENCED_BY` edges, with the evidence |
+| `text2cypher` | a Cypher query written by the LLM |
+| `dense-graph` | dense + graph, Reciprocal Rank Fusion of their paragraphs (for the graph, the sources of its edges) |
+| `graph+dense` | the facts of the graph, then the paragraphs of dense: two contexts, one after the other |
+
+Metrics: Hit, P, R, MRR and nDCG on the first 10 paragraphs; for the answers P/R/F1 on the artists named,
+ROUGE-L, BERTScore and an LLM judge (correctness, faithfulness, relevance, 1-5). The tables also break them down
+by question type. `evaluate.fusion_report` compares two retrievers and their fusion on the saved rankings:
+complementarity, the RRF weight chosen by cross-validation, a paired randomization test. Output: `data/rag/questions.jsonl`, `data/rag/retrieved_X.jsonl`, `data/rag/answers_X.jsonl`.

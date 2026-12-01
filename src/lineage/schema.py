@@ -45,3 +45,10 @@ class Triple(BaseModel):
     tail: int                      # page_id of the influencing artist
     relation: str = "influenced_by"
     evidence: str = ""             # the sentence that states it
+
+
+class Hit(BaseModel):
+    """A piece of context found by a retriever: a paragraph, a fact of the graph or a row of a query."""
+    text: str
+    chunk: str | None = None       # the paragraph it comes from (passage_id): the retrieval metrics count these
+    score: float = 0.0             # the retriever's score: higher is better (scales differ between retrievers)

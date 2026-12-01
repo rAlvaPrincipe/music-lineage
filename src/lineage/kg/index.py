@@ -3,6 +3,7 @@
     docker compose up -d
     python -m lineage.kg.index                    (after python -m lineage.ie.pipeline)
     python -m lineage.kg.index --no-embeddings    (without embeddings: much faster)
+    python -m lineage.kg.index --only-embeddings  (adds the embeddings to the graph already built, for L2)
 
 Every time the graph is deleted and rebuilt from the files in data/: Neo4j is a copy of the files.
 
@@ -16,6 +17,9 @@ Every time the graph is deleted and rebuilt from the files in data/: Neo4j is a 
                                                        evidence[i] is a sentence of paragraph chunks[i]
 """
 import argparse
+from functools import cache
+
+from tqdm import tqdm
 
 from .. import jsonl
 from ..config import EMBED_MODEL, EXTRACTED
@@ -89,22 +93,43 @@ def build(corpus: Corpus, extracted: list[dict], embeddings: bool = True) -> Non
     write(INFLUENCES, [{**t, "chunk": row["passage_id"]} for row in extracted for t in row["triples"]])
 
     if embeddings:
-        from sentence_transformers import SentenceTransformer  # only needed here: with --no-embeddings it need not be installed
-        model = SentenceTransformer(EMBED_MODEL)
-        # Title and section act as a header: "Their albums..." alone does not say who it is about
-        texts = [f"{p.title} — {p.section}\n{p.text}" for p in corpus.passages]
-        vectors = model.encode(texts, show_progress_bar=True)
-        write(EMBEDDINGS, [{"id": p.passage_id, "embedding": v} for p, v in zip(corpus.passages, vectors)])
+        embed(corpus)
+
+
+@cache
+def embedder():
+    """The embedding model (EMBED_MODEL in .env), loaded once: the same for the paragraphs and for the questions."""
+    from sentence_transformers import SentenceTransformer  # only needed here: with --no-embeddings it need not be installed
+    return SentenceTransformer(EMBED_MODEL)
+
+
+def chunk_text(title: str, section: str, text: str) -> str:
+    """Title and section act as a header: "Their albums..." alone does not say who it is about."""
+    return f"{title} — {section}\n{text}"
+
+
+def embed(corpus: Corpus, block: int = 1000) -> None:
+    """Adds the vectors to the paragraphs already in the graph, 1000 at a time; the vector index fills by itself."""
+    passages = corpus.passages
+    for i in tqdm(range(0, len(passages), block), desc=f"embeddings ({EMBED_MODEL})"):
+        texts = [chunk_text(p.title, p.section, p.text) for p in passages[i:i + block]]
+        vectors = embedder().encode_document(texts, batch_size=32)  # documents: without the instruction of the queries
+        write(EMBEDDINGS, [{"id": p.passage_id, "embedding": v.tolist()} for p, v in zip(passages[i:i + block], vectors)])
+    run("CALL db.awaitIndexes(600)")  # Neo4j fills the vector index in the background: wait until it is done
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--no-embeddings", action="store_true", help="without embeddings (much faster)")
+    parser.add_argument("--only-embeddings", action="store_true", help="adds the embeddings to the graph already built")
     args = parser.parse_args()
 
     corpus = Corpus()
-    extracted = list(jsonl.read(EXTRACTED))  # for every paragraph: the artists mentioned and the triples
-    build(corpus, extracted, embeddings=not args.no_embeddings)
+    if args.only_embeddings:
+        embed(corpus)
+    else:
+        extracted = list(jsonl.read(EXTRACTED))  # for every paragraph: the artists mentioned and the triples
+        build(corpus, extracted, embeddings=not args.no_embeddings)
     for row in run(COUNTS):
         print(f"{row['what']}: {row['n']}")
 

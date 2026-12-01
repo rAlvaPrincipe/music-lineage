@@ -28,7 +28,8 @@ class LLM:
         if not self.model:
             raise SystemExit(f"Set {prefix}_MODEL in the .env file")
         api_key = env(f"{prefix}_API_KEY") or os.getenv("OPENAI_API_KEY") or "not-needed"
-        self.client = OpenAI(base_url=env(f"{prefix}_BASE_URL"), api_key=api_key)
+        # max_retries: with several calls at a time (RAG evaluation) the quota of tokens per minute can be exceeded
+        self.client = OpenAI(base_url=env(f"{prefix}_BASE_URL"), api_key=api_key, max_retries=5)
         temperature = env(f"{prefix}_TEMPERATURE")
         self.temperature = float(temperature) if temperature is not None else None
         self.reasoning_effort = env(f"{prefix}_REASONING_EFFORT")
