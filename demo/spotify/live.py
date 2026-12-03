@@ -10,6 +10,7 @@ import time
 
 import matplotlib.pyplot as plt
 import networkx as nx
+import requests
 import spotipy
 from spotipy.oauth2 import SpotifyOAuth
 
@@ -39,7 +40,11 @@ def poll(on_song, every: int = 5, stable: int = 20) -> None:
     for `stable` seconds: the songs skipped before do not start anything."""
     current, since, done = None, 0.0, None
     while True:
-        song = now_playing()
+        try:
+            song = now_playing()
+        except (requests.RequestException, spotipy.SpotifyException):  # Spotify did not answer: ask again later
+            time.sleep(every)
+            continue
         if song != current:
             current, since = song, time.time()
         elif song and song != done and time.time() - since >= stable:
