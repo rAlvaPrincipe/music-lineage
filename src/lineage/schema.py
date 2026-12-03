@@ -52,3 +52,10 @@ class Hit(BaseModel):
     text: str
     chunk: str | None = None       # the paragraph it comes from (passage_id): the retrieval metrics count these
     score: float = 0.0             # the retriever's score: higher is better (scales differ between retrievers)
+
+
+class NowPlaying(BaseModel):
+    """The song being played: the event that starts the agents of L3 (from Spotify, or written by hand)."""
+    artist: str
+    track: str = ""
+    album: str = ""

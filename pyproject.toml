@@ -20,7 +20,9 @@ ie = ["spacy>=3.7", "torch>=2.7", "transformers>=4.51.3", "gliner>=0.2.20", "sen
 index = ["sentence-transformers>=5.0"]
 rag = ["lineage[ie,index]", "rouge-score", "bert-score", "matplotlib"]
 notebook = ["ipykernel>=6.29"]
-all = ["lineage[ie,index,rag,notebook]"]
+agents = ["lineage[rag]", "langgraph>=1.0", "mcp>=1.20", "langchain-mcp-adapters>=0.2"]
+spotify = ["spotipy>=2.26", "ipywidgets>=8", "networkx"]   # only for the live demo in demo/spotify/
+all = ["lineage[ie,index,rag,notebook,agents]"]
 
 [build-system]
 requires = ["hatchling"]

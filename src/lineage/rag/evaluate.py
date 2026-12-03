@@ -132,7 +132,7 @@ def scores(questions: list[dict], kind: str) -> dict[str, list[dict]]:
     by_id = {q["id"]: q for q in questions}
     score = retrieval_scores if kind == "retrieved" else answer_scores
     results = {}
-    for name in ["none", *RETRIEVERS]:
+    for name in ["none", *RETRIEVERS, "agent"]:  # agent: the agentic RAG of L3 (agents/rag.py)
         path = OUT / f"{kind}_{name}.jsonl"
         if path.exists():
             rows = [r for r in jsonl.read(path) if r["id"] in by_id]

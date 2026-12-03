@@ -6,13 +6,15 @@ A graph of influences between music artists, built from Wikipedia, and questions
 2. **Information extraction (IE)**: find "X was influenced by Y" in the paragraphs.
 3. **Graph**: load artists, paragraphs and influences into Neo4j.
 4. **RAG**: answer questions with the paragraphs and the graph, comparing several retrievers.
+5. **Agents**: an LLM in a loop with tools (the graph, the text, Wikipedia, a skill), the graph as an MCP server, and a
+   multi-agent system that adds to the graph the artist you are listening to.
 
 ## Setup
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e ".[all]"                 # core + IE models + embeddings
+pip install -e ".[all]"                 # core + IE models + embeddings + agents
 python -m spacy download en_core_web_sm
 cp .env.example .env
 ```
@@ -22,7 +24,7 @@ Without a contact Wikipedia allows 10 requests per minute, with one 200.
 
 ## Notebook
 
-`notebooks/L1.ipynb` (steps 1-3) and `notebooks/L2.ipynb` (step 4) go through the steps below one call at a time
+`notebooks/L1.ipynb` (steps 1-3), `notebooks/L2.ipynb` (step 4) and `notebooks/L3.ipynb` (step 5) go through the steps below one call at a time
 and show the input and output of every method on one example paragraph or question. They call the same functions
 as the scripts and write the same files, so training and evaluation can be run from there too.
 Kernel: the project's venv.
@@ -200,3 +202,46 @@ Metrics: Hit, P, R, MRR and nDCG on the first 10 paragraphs; for the answers P/R
 ROUGE-L, BERTScore and an LLM judge (correctness, faithfulness, relevance, 1-5). The tables also break them down
 by question type. `evaluate.fusion_report` compares two retrievers and their fusion on the saved rankings:
 complementarity, the RRF weight chosen by cross-validation, a paired randomization test. Output: `data/rag/questions.jsonl`, `data/rag/retrieved_X.jsonl`, `data/rag/answers_X.jsonl`.
+
+## 5. Agents
+
+```bash
+python -m lineage.agents.rag                             # agentic RAG on the questions of 4 -> data/rag/answers_agent.jsonl
+python -m lineage.agents.extract                         # relations with an agent, without and with the skill
+python -m lineage.agents.mas "Kraftwerk" "The Model"     # the multi-agent system on one song (it writes to the graph)
+python -m lineage.agents.mas --compare                   # multi-agent system vs a single agent, on 20 songs
+python -m lineage.tools.mcp_server                       # the graph as an MCP server (stdio)
+```
+
+The agents use the LLM of `LLM_*` in `.env`, with `AGENT_REASONING_EFFORT`: `none` for Azure's gpt-6 models, which
+accept tools in the Chat Completions API only without reasoning; empty for models without reasoning.
+
+| Module | |
+|---|---|
+| `tools/kg.py` | the graph as tools: `search_artist`, `get_influences`, `influence_path`, `propose_relations` (a queue, `data/agents/proposals.jsonl`) |
+| `tools/text.py` | `search_paragraphs` (the paragraphs), `search_wikipedia`, `read_wikipedia` |
+| `tools/skills/` | the skill `influence-extraction`: `SKILL.md` and `validate.py` (the open Agent Skills format) |
+| `tools/mcp_server.py` | the tools of `kg.py` as an MCP server |
+| `agents/loop.py` | the agent loop from scratch, on the API of the LLM |
+| `agents/__init__.py` | the same loop in LangGraph (`build_agent`) |
+| `agents/rag.py` | agentic RAG: one more row in the tables of 4 |
+| `agents/extract.py` | an extractor of relations made with an agent, with and without the skill |
+| `agents/mas.py` | linker → classifier and agent in parallel → verifier → human review → writer → playlist "Roots of X" |
+
+To try the MCP server in the browser: `npx @modelcontextprotocol/inspector python -m lineage.tools.mcp_server`
+(from the project folder, with the venv active).
+
+## Live demo with Spotify
+
+`demo/spotify/live.ipynb`: the song you play on Spotify starts the multi-agent system, and the playlist "Roots of X"
+is saved to your account. Only `demo/spotify/` knows Spotify. Once:
+
+1. `pip install -e ".[spotify]"`.
+2. On https://developer.spotify.com/dashboard, with a Premium account (required for apps in Development Mode):
+   *Create app*, any name and description, Redirect URI `http://127.0.0.1:8888/callback` (Spotify does not accept
+   `localhost`), API: *Web API*.
+3. Copy *Client ID* and *Client secret* to `.env`: `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`.
+4. Open the notebook: the first cell opens the browser to log in; then the token stays in `demo/spotify/.cache`
+   (do not share it).
+
+In Development Mode up to 5 Spotify accounts can use the app: add the others under *User Management*.

@@ -28,14 +28,16 @@ class LLM:
         if not self.model:
             raise SystemExit(f"Set {prefix}_MODEL in the .env file")
         api_key = env(f"{prefix}_API_KEY") or os.getenv("OPENAI_API_KEY") or "not-needed"
-        # max_retries: with several calls at a time (RAG evaluation) the quota of tokens per minute can be exceeded
-        self.client = OpenAI(base_url=env(f"{prefix}_BASE_URL"), api_key=api_key, max_retries=5)
+        # max_retries: with several calls at a time (RAG evaluation) the quota of tokens per minute can be exceeded;
+        # timeout: a request with no answer is retried after 2 minutes (the default is 10)
+        self.client = OpenAI(base_url=env(f"{prefix}_BASE_URL"), api_key=api_key, max_retries=5, timeout=120)
         temperature = env(f"{prefix}_TEMPERATURE")
         self.temperature = float(temperature) if temperature is not None else None
         self.reasoning_effort = env(f"{prefix}_REASONING_EFFORT")
         self.tokens = 0  # tokens used so far, input + output
 
-    def _create(self, messages: list[dict], **kwargs) -> str:
+    def chat(self, messages: list[dict], **kwargs):
+        """The whole message of the answer: its text, or the tools the model asks to call (kwargs: e.g. tools=...)."""
         params = {"model": self.model, "messages": messages, **kwargs}
         if self.temperature is not None:
             params["temperature"] = self.temperature
@@ -44,7 +46,10 @@ class LLM:
         response = self.client.chat.completions.create(**params)
         if response.usage:
             self.tokens += response.usage.total_tokens
-        return response.choices[0].message.content or ""
+        return response.choices[0].message
+
+    def _create(self, messages: list[dict], **kwargs) -> str:
+        return self.chat(messages, **kwargs).content or ""
 
     def text(self, messages: list[dict]) -> str:
         return clean(self._create(messages))
